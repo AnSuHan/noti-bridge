@@ -20,16 +20,21 @@
     <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
   </Dependencies>
   <Resources>
+    <!-- 스토어 등록 정보 언어는 여기 선언한 언어만 고를 수 있다. 문구는 Strings/<언어>/Resources.resw. -->
     <Resource Language="ko-KR" />
+    <Resource Language="en-US" />
   </Resources>
   <Applications>
     <Application Id="App" Executable="noti-bridge.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
         DisplayName="noti-bridge"
-        Description="폰과 PC 알림 상태 동기화"
+        Description="ms-resource:AppDescription"
         BackgroundColor="#1F4E79"
         Square44x44Logo="Square44x44Logo.png"
-        Square150x150Logo="Square150x150Logo.png" />
+        Square150x150Logo="Square150x150Logo.png">
+        <!-- 크기·배율별 이미지(Square44x44Logo.targetsize-32.png, *.scale-200.png 등)는 빌드 때 resources.pri 로 묶인다. -->
+        <uap:DefaultTile Wide310x150Logo="Wide310x150Logo.png" Square71x71Logo="Square71x71Logo.png" ShortName="noti-bridge" />
+      </uap:VisualElements>
       <Extensions>
         <!-- 로그인 시 자동 시작. 앱을 한 번 실행한 뒤부터 동작하고, 사용자는 Windows 설정의 시작 프로그램에서 끌 수 있다. -->
         <desktop:Extension Category="windows.startupTask" Executable="noti-bridge.exe" EntryPoint="Windows.FullTrustApplication">

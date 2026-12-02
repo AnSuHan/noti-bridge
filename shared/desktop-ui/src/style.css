@@ -161,12 +161,8 @@ select {
   background: #8b949e;
 }
 
-.dot.direct {
+.dot.connected {
   background: #2ea043;
-}
-
-.dot.relay {
-  background: #db9a04;
 }
 
 .qr {
@@ -326,4 +322,46 @@ button.social {
 
 .hidden-body {
   margin-top: 0;
+}
+
+/* 숨긴 알림: 접힌 한 줄을 누르면 펼쳐진다. */
+.card.collapsed {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.card header.clickable {
+  cursor: pointer;
+  user-select: none;
+}
+
+.card header.clickable .app {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron {
+  font-size: 12px;
+}
+
+.card.dim:not(.collapsed) {
+  opacity: 1;
+}
+
+.full-body {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+details.hidden-body summary {
+  cursor: pointer;
+}
+
+details.developer {
+  margin-top: 14px;
+}
+
+details.developer summary {
+  cursor: pointer;
 }

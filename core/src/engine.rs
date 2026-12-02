@@ -429,8 +429,9 @@ impl Engine {
         })
     }
 
-    /// 보이는 알림을 한꺼번에 지운다. app_pkg 가 있으면 그 앱 것만. 고정한 알림은 남긴다.
-    /// dismiss 가 false 면 숨기기(원본 OS 알림 유지), true 면 원본까지 지운다.
+    /// 보이는 알림을 한꺼번에 지운다. app_pkg 가 있으면 그 앱 것만. 고정한 알림과 재생 중 알림(YouTube·음악,
+    /// decorate 에서 고정으로 표시됨)은 지우지도 숨기지도 않는다.
+    /// dismiss 가 true 면 원본까지 지우고(앱의 "지우기" 버튼은 이쪽), false 면 숨기기(원본 OS 알림 유지)다.
     pub fn clear(&self, app_pkg: Option<&str>, dismiss: bool, now: i64) -> Result<Vec<NodeEvent>> {
         self.store.transaction(|_| {
             let mut events = Vec::new();
@@ -1118,6 +1119,26 @@ mod tests {
         b.clear(None, true, NOW).unwrap();
         let events = sync(&b, &a);
         assert!(events.contains(&NodeEvent::CancelLocal { key: "k3".into() }));
+    }
+
+    #[test]
+    fn clear_dismisses_but_never_touches_now_playing_media() {
+        let (a, b) = pair();
+        a.capture_posted(captured("k1", "x"), NOW).unwrap();
+        let mut media = captured("yt", "재생 중");
+        media.ongoing = true;
+        a.capture_posted(media, NOW).unwrap();
+        sync(&a, &b);
+
+        b.clear(None, true, NOW).unwrap();
+        let left = b.visible_notifications().unwrap();
+        assert_eq!(left.len(), 1);
+        assert!(left[0].ongoing);
+        // 지운 알림은 숨긴 항목으로 가지 않고, 재생 알림도 숨기지 않는다.
+        assert!(b.hidden_notifications().unwrap().is_empty());
+        let events = sync(&b, &a);
+        assert!(events.contains(&NodeEvent::CancelLocal { key: "k1".into() }));
+        assert!(!events.contains(&NodeEvent::CancelLocal { key: "yt".into() }));
     }
 
     #[test]

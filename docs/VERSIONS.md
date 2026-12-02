@@ -1,5 +1,25 @@
 # noti-bridge 버전 기록
 
+## v0.0.4 (2026-12-02)
+
+사용자에게 보이는 변경 요약은 [CHANGELOG.md](../CHANGELOG.md) 에 있다.
+
+### 지우기와 숨기기
+- 데스크톱 `clear` 명령은 항상 `node.clear(app, dismiss=true)`. 코어 `clear` 는 고정 항목(진행 중 알림 포함)을 건너뛴다. 테스트 `clear_dismisses_but_never_touches_now_playing_media`.
+- `toast.rs`: 토스트 Dismissed(UserCanceled)를 800ms 창으로 모아, 둘 이상이 함께 닫히면 알림 센터의 일괄 지우기로 보고 dismiss, 하나면 설정(`toast_close_dismisses`)을 따른다. 진행 중(미디어) 토스트는 닫혀도 아무것도 하지 않는다.
+
+### Android 카카오톡 요약
+- 요약 판정: `isGeneric(body) || (body 비었고 isGeneric(title))`. 같은 그룹이 아니라 같은 패키지에 내용 있는 알림이 있으면 요약을 보내지 않고, 이미 보낸 요약(`genericKeys`)은 실제 알림이 오면 내린다. "N개의 채팅방에서 새 메시지" 정규식 추가.
+
+### 계정
+- Spark 요금제 프로젝트 `noti-bridge-app`(Auth: 이메일/비밀번호·Google, Firestore asia-northeast3, `firestore.rules` 배포). `cloud.rs` 는 빌드 환경 변수가 비면 이 프로젝트의 API 키·프로젝트 ID·Google 클라이언트(데스크톱, 웹)를 기본값으로 쓴다. GitHub 클라이언트는 없어 버튼이 숨는다.
+- 계정 화면: 로그인 전에는 소셜 버튼 → "또는 이메일로" → 이메일 폼, 설정 값은 접힌 "개발자 설정". 로그인 후 프로젝트 ID 는 보이지 않는다.
+- 검증: 이메일 가입·본인 경로 쓰기 200·남의 경로 403·계정 삭제, PC 앱 Google 로그인과 동기화. Android Google 로그인은 디버그 SHA-1 만 등록했고 실기기 확인은 안 했다.
+
+### 숨긴 항목·릴레이·스토어
+- 숨긴 항목 행을 펼침/접힘(PC `expanded` Set, Android `rememberSaveable`). 릴레이 설정 UI 를 없애고 경로는 DIRECT/RELAY 모두 "연결됨"(저장된 릴레이 값은 계속 씀).
+- MSIX: targetsize·scale 로고, Wide310x150·Square71x71 타일, `Strings/{ko-KR,en-US}/Resources.resw`, `makepri` 로 `resources.pri`(packaging 노드 제거해 단일 pri). WACK 전체 통과(S 모드용 "차단된 실행 파일"만 실패). 제출 안내 `docs/STORE.md`.
+
 ## v0.0.3 (2026-11-27)
 
 사용자에게 보이는 변경 요약은 [CHANGELOG.md](../CHANGELOG.md) 에 있다.

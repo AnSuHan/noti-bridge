@@ -101,8 +101,8 @@ private struct DevicesView: View {
 
     private func label(_ path: ConnectionPath) -> String {
         switch path {
-        case .direct: return "직접 연결"
-        case .relay: return "중계 연결"
+        // 직접 연결인지 릴레이 경유인지는 사용자가 알 필요가 없어 연결 여부만 보여 준다.
+        case .direct, .relay: return "연결됨"
         case .disconnected: return "연결 끊김"
         }
     }
@@ -136,12 +136,6 @@ private struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("릴레이") {
-                TextField("비우면 iroh 공개 릴레이", text: $model.relayUrl)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                Button("저장") { model.saveRelay() }
-            }
             Section {
                 Text("iOS 는 다른 앱의 알림을 읽을 수 없어 수신 전용입니다. 앱이 백그라운드로 가면 시스템이 연결을 끊을 수 있으며, 다시 열면 그동안의 변경을 동기화합니다.")
                     .foregroundStyle(.secondary)

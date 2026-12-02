@@ -15,6 +15,36 @@ struct Entry {
 
 const NOTES: &[Entry] = &[
     Entry {
+        version: "0.0.4",
+        date: "2026-12-02",
+        items: &[
+            (
+                "Windows 알림 센터에서 '모두 지우기'를 해도 YouTube·음악 재생 알림은 숨겨지지 않고 맨 위에 남습니다.",
+                "Clearing the Windows notification center no longer hides YouTube or music playback notifications; they stay pinned at the top.",
+            ),
+            (
+                "앱별 지우기와 '모두 지우기'가 숨기기가 아니라 실제 지우기(폰 알림까지)로 동작합니다. 알림 센터에서 한꺼번에 닫은 알림도 지웁니다.",
+                "Per-app clear and 'Clear all' now really clear notifications (on the phone too) instead of hiding them. Notifications closed together in the notification center are cleared as well.",
+            ),
+            (
+                "카카오톡 알림이 '새 알림'·'새 메시지 N개'로만 보이던 문제를 고쳤습니다. 실제 메시지가 오면 요약 알림은 내립니다.",
+                "KakaoTalk notifications no longer show up only as 'New notification' or 'N new messages'; the summary is removed once the real message arrives.",
+            ),
+            (
+                "Google 로그인이나 이메일 가입으로 바로 계정을 만들 수 있습니다. 따로 설정할 값이 없습니다.",
+                "Sign in with Google or sign up with email right away; there is nothing to configure.",
+            ),
+            (
+                "'숨긴 항목'의 알림을 누르면 펼쳐져 전체 내용을 볼 수 있습니다.",
+                "Tap a notification under 'Hidden' to expand it and read the full content.",
+            ),
+            (
+                "기기 목록은 연결 방식 대신 '연결됨'만 보여 주고, 릴레이 설정을 없앴습니다.",
+                "The device list now just shows 'Connected', and the relay setting has been removed.",
+            ),
+        ],
+    },
+    Entry {
         version: "0.0.3",
         date: "2026-11-27",
         items: &[

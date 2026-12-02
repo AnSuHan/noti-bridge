@@ -25,8 +25,7 @@
     <string name="dismiss">Clear everywhere</string>
     <string name="mute_app">Mute app</string>
 
-    <string name="path_direct">Direct</string>
-    <string name="path_relay">Relay</string>
+    <string name="path_connected">Connected</string>
     <string name="path_disconnected">Disconnected</string>
     <string name="scan_qr">Scan QR to add</string>
     <string name="show_qr">Show QR</string>
@@ -41,9 +40,6 @@
 
     <string name="language">Language</string>
     <string name="language_auto">Automatic</string>
-    <string name="relay">Relay</string>
-    <string name="relay_label">Relay URL (empty for the public iroh relay)</string>
-    <string name="relay_save">Save and reconnect</string>
     <string name="filters">Filters</string>
     <string name="filters_hint">Matching notifications are not shown on this phone, and this phone\'s matching notifications are not sent to other devices.</string>
     <string name="filter_app">App</string>
@@ -59,9 +55,9 @@
     <string name="policy_hide_body">Hide body</string>
     <string name="policy_block">Block</string>
 
-    <string name="account">Account (Firebase)</string>
+    <string name="account">Account</string>
     <string name="account_hint">Devices signed in to the same account share the device list and filters. Notification contents are never uploaded.</string>
-    <string name="firebase_not_configured">No Firebase project is configured. Enter the Web API key and project ID from the Firebase console.</string>
+    <string name="firebase_not_configured">Account sign-in is not included in this build. Everything else works without signing in.</string>
     <string name="api_key">Web API key</string>
     <string name="project_id">Project ID</string>
     <string name="save">Save</string>
@@ -74,7 +70,7 @@
     <string name="signed_in_as">Signed in as %1$s</string>
     <string name="last_sync">Last sync %1$s</string>
     <string name="never">never</string>
-    <string name="change_project">Change project</string>
+    <string name="change_project">Developer settings</string>
     <string name="working">Working…</string>
 
     <string name="confirm_code">Confirmation code</string>
@@ -106,7 +102,7 @@
     <string name="by_filter">Filter: %1$s</string>
     <string name="hide_content_hidden">Do not show notifications with hidden content</string>
     <string name="system_hidden_help">Android 15+ redacts notifications that look like one-time codes before noti-bridge sees them. To mirror them anyway, run once from a PC: adb shell appops set com.notibridge.app RECEIVE_SENSITIVE_NOTIFICATIONS allow</string>
-    <string name="or_continue_with">or</string>
+    <string name="or_continue_with">or use email</string>
     <string name="sign_in_google">Sign in with Google</string>
     <string name="sign_in_github">Sign in with GitHub</string>
     <string name="github_code_title">GitHub sign-in</string>

@@ -6,7 +6,8 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use noti_bridge_desktop::noti_bridge_core::crypto::sha256_hex;
 use noti_bridge_desktop::noti_bridge_core::i18n::tr;
@@ -38,6 +39,9 @@ pub const AUMID_PREFIX: &str = "com.notibridge.";
 const GROUP: &str = "mirror";
 const REPLY_INPUT: &str = "reply";
 const MAX_ACTIONS: usize = 5;
+/// 알림 센터의 "모두 지우기"·앱 묶음 지우기는 토스트마다 닫힘 이벤트(UserCanceled)를 거의 동시에 보낸다.
+/// 이 시간 안에 둘 이상 닫히면 사용자가 한꺼번에 지운 것으로 보고 원본까지 지운다.
+const BULK_WINDOW: Duration = Duration::from_millis(800);
 
 pub fn is_packaged() -> bool {
     let mut len = 0u32;
@@ -152,6 +156,31 @@ pub struct WindowsPlatform {
     app_notifiers: Mutex<HashMap<String, (ToastNotifier, String, Option<PathBuf>)>>,
     live: Mutex<HashMap<String, LiveToast>>,
     listener: user_listener::CaptureHandle,
+    /// 사용자가 닫은 토스트의 nid. BULK_WINDOW 동안 모았다가 한 번에 처리한다.
+    closed: Arc<Mutex<Vec<String>>>,
+}
+
+/// 사용자가 닫은 토스트를 모아 처리한다. 하나만 닫았으면 설정대로(기본은 숨기기),
+/// 한꺼번에 여러 개를 닫았으면(알림 센터의 모두 지우기·앱 묶음 지우기) 원본까지 지운다.
+fn on_user_closed(closed: &Arc<Mutex<Vec<String>>>, node: &Node, nid: String) {
+    let first = {
+        let mut list = closed.lock().unwrap();
+        list.push(nid);
+        list.len() == 1
+    };
+    if !first {
+        return;
+    }
+    let closed = closed.clone();
+    let node = node.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(BULK_WINDOW);
+        let batch = std::mem::take(&mut *closed.lock().unwrap());
+        let dismiss = batch.len() > 1 || noti_bridge_desktop::toast_close_dismisses();
+        for nid in batch {
+            let _ = if dismiss { node.dismiss(&nid) } else { node.hide_local(&nid) };
+        }
+    });
 }
 
 // ToastNotifier 와 ToastNotification 은 agile WinRT 객체라 스레드 간 이동이 안전하다.
@@ -175,6 +204,7 @@ impl WindowsPlatform {
             app_notifiers: Mutex::new(HashMap::new()),
             live: Mutex::new(HashMap::new()),
             listener: user_listener::CaptureHandle::default(),
+            closed: Arc::new(Mutex::new(Vec::new())),
         }
     }
 
@@ -200,18 +230,20 @@ impl WindowsPlatform {
         toast.SetGroup(&HSTRING::from(GROUP))?;
 
         let dismiss_node = node.clone();
+        let closed = self.closed.clone();
         let nid = n.nid.clone();
+        let ongoing = n.ongoing;
         toast.Dismissed(&TypedEventHandler::new(
             move |_: windows::core::Ref<ToastNotification>, args: windows::core::Ref<ToastDismissedEventArgs>| {
                 // 시간 초과는 알림 센터로 옮겨간 것뿐이라 사용자가 닫은 경우만 처리한다.
-                // 기본은 이 PC 에서만 내린다. 폰 알림을 지우면 음악 재생 같은 앱이 멈출 수 있다.
+                // 재생 중 알림(YouTube·음악)은 알림 센터에서 지워져도 앱 목록 맨 위에 그대로 둔다.
+                // 예전에는 알림 센터의 "모두 지우기"가 재생 알림까지 숨겨, 모든 기기에서 사라졌다.
+                if ongoing {
+                    return Ok(());
+                }
                 if let Some(args) = args.as_ref() {
                     if args.Reason()? == ToastDismissalReason::UserCanceled {
-                        let _ = if noti_bridge_desktop::toast_close_dismisses() {
-                            dismiss_node.dismiss(&nid)
-                        } else {
-                            dismiss_node.hide_local(&nid)
-                        };
+                        on_user_closed(&closed, &dismiss_node, nid.clone());
                     }
                 }
                 Ok(())

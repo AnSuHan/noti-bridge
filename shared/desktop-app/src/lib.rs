@@ -63,7 +63,8 @@ pub(crate) struct Settings {
     /// "ko", "en". 없으면 OS 언어를 따른다.
     #[serde(default)]
     pub language: Option<String>,
-    /// 토스트를 닫으면 원본 기기의 알림도 지울지. 기본은 이 PC 에서만 내린다.
+    /// 토스트를 하나 닫으면 원본 기기의 알림도 지울지. 기본은 숨기기다.
+    /// 한꺼번에 지우기(앱의 지우기 버튼, 알림 센터의 모두 지우기)는 이 값과 관계없이 원본까지 지운다.
     #[serde(default)]
     pub toast_close_dismisses: bool,
 }

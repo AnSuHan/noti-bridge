@@ -40,6 +40,7 @@ Remove-Item $layout -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory $layout | Out-Null
 Copy-Item "target\release\noti-bridge.exe" $layout
 Copy-Item "windows\msix\*" $layout -Include *.xml, *.png
+Copy-Item "windows\msix\Strings" $layout -Recurse
 
 $manifestPath = (Resolve-Path (Join-Path $layout "AppxManifest.xml")).Path
 $manifest = New-Object System.Xml.XmlDocument
@@ -54,6 +55,21 @@ if ($Publisher) {
 if ($PublisherDisplayName) { $manifest.Package.Properties.PublisherDisplayName = $PublisherDisplayName }
 $manifest.Save($manifestPath)
 Write-Host "MSIX: $($manifest.Package.Identity.Name) / $($manifest.Package.Identity.Publisher) / $version.0"
+
+# 크기·배율별 로고와 언어별 문구(Strings/*/Resources.resw)를 resources.pri 로 색인한다.
+# 이 파일이 있어야 작업 표시줄·시작 메뉴가 Square44x44Logo.targetsize-*.png 같은 변형을, 설명이 언어별 문구를 고른다.
+$makepri = Join-Path $kit.DirectoryName "makepri.exe"
+$priConfig = "target\priconfig.xml"
+& $makepri createconfig /cf $priConfig /dq ko-KR_en-US /pv 10.0.0 /o
+if ($LASTEXITCODE -ne 0) { throw "makepri createconfig 실패" }
+# 기본 설정은 배율·언어별로 PRI 를 나눈다(번들용). 단일 MSIX 에서는 나뉜 PRI 를 읽지 않으므로 하나로 만든다.
+$pri = New-Object System.Xml.XmlDocument
+$pri.Load((Resolve-Path $priConfig).Path)
+$packaging = $pri.SelectSingleNode("/resources/packaging")
+if ($packaging) { [void]$pri.DocumentElement.RemoveChild($packaging) }
+$pri.Save((Resolve-Path $priConfig).Path)
+& $makepri new /pr $layout /cf $priConfig /mn $manifestPath /of (Join-Path $layout "resources.pri") /o
+if ($LASTEXITCODE -ne 0) { throw "makepri new 실패" }
 
 $output = "target\noti-bridge.msix"
 & $kit.FullName pack /o /d $layout /p $output

@@ -16,6 +16,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -327,8 +328,9 @@ private fun NotificationsTab(revision: Long) {
                     Text(stringResource(R.string.hidden_toggle, hidden.size))
                 }
                 Spacer(Modifier.weight(1f))
-                // 지우기는 숨기기로 한다: 폰의 원래 알림(음악 재생 등)을 멈추지 않는다.
-                Button(enabled = groups.isNotEmpty(), onClick = { run { app.node().clear(null, false) } }) {
+                // 지우기는 원본까지 지운다. 재생 중 알림(음악·YouTube)과 고정한 알림은 코어가 남기고,
+                // 원격 삭제 요청이 와도 폰은 재생 알림을 지우지 않는다(cancelIfClearable).
+                Button(enabled = groups.isNotEmpty(), onClick = { run { app.node().clear(null, true) } }) {
                     Text(stringResource(R.string.clear_all))
                 }
             }
@@ -350,7 +352,7 @@ private fun NotificationsTab(revision: Long) {
                         val name = group.first().appName
                         run { app.node().addFilter(FilterKind.APP, pkg, name) }
                     }) { Text(stringResource(R.string.mute_app)) }
-                    TextButton(onClick = { run { app.node().clear(pkg, false) } }) { Text(stringResource(R.string.clear_app)) }
+                    TextButton(onClick = { run { app.node().clear(pkg, true) } }) { Text(stringResource(R.string.clear_app)) }
                 }
             }
             items(group, key = { it.nid }) { n -> NotificationCard(n, myId, showApp = false, run = run) }
@@ -381,9 +383,15 @@ private fun HiddenSection(hidden: List<HiddenNotification>, filters: List<Notifi
             if (rest.isNotEmpty()) Text(stringResource(R.string.hidden_notifications), style = MaterialTheme.typography.titleSmall)
             rest.forEach { h ->
                 val n = h.notification
+                // 숨긴 알림은 한 줄로 접어 두고, 누르면 펼쳐 전체 내용을 보여 준다.
+                var open by rememberSaveable(n.nid) { mutableStateOf(false) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("${n.appName} · ${n.title}", style = MaterialTheme.typography.bodyMedium)
+                    Column(Modifier.weight(1f).clickable { open = !open }.padding(vertical = 4.dp)) {
+                        Text(
+                            (if (open) "▾ " else "▸ ") + "${n.appName} · ${n.title}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = if (open) Int.MAX_VALUE else 1,
+                        )
                         val filter = byId[h.filterId]
                         if (filter != null) {
                             val name = if (filter.kind == FilterKind.HIDDEN_CONTENT) {
@@ -392,8 +400,13 @@ private fun HiddenSection(hidden: List<HiddenNotification>, filters: List<Notifi
                                 filter.pattern
                             }
                             Text(stringResource(R.string.by_filter, name), style = MaterialTheme.typography.bodySmall)
-                        } else if (!n.bodyHidden) {
-                            Text(n.body, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                        }
+                        if (open) {
+                            if (n.bodyHidden) {
+                                HiddenBodyText(n) { run { app.setPolicy(n.appPkg, AppPolicy.ALLOW) } }
+                            } else {
+                                Text(n.body, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                     TextButton(onClick = {
@@ -405,11 +418,11 @@ private fun HiddenSection(hidden: List<HiddenNotification>, filters: List<Notifi
     }
 }
 
+/** 직접 연결인지 릴레이 경유인지는 사용자가 알 필요가 없어 연결 여부만 보여 준다. */
 @Composable
 private fun pathLabel(path: ConnectionPath) = stringResource(
     when (path) {
-        ConnectionPath.DIRECT -> R.string.path_direct
-        ConnectionPath.RELAY -> R.string.path_relay
+        ConnectionPath.DIRECT, ConnectionPath.RELAY -> R.string.path_connected
         ConnectionPath.DISCONNECTED -> R.string.path_disconnected
     },
 )
@@ -520,7 +533,6 @@ private fun SettingsTab(revision: Long, onLanguage: (String) -> Unit) {
     val context = LocalContext.current
     val app = remember { NotiBridgeApp.of(context) }
     val scope = rememberCoroutineScope()
-    var relay by remember { mutableStateOf(app.settings.getString(NotiBridgeApp.KEY_RELAY_URL, "").orEmpty()) }
     var rules by remember { mutableStateOf(emptyList<AppRule>()) }
     var filters by remember { mutableStateOf(emptyList<NotificationFilter>()) }
     var cloud by remember { mutableStateOf<CloudStatus?>(null) }
@@ -567,20 +579,6 @@ private fun SettingsTab(revision: Long, onLanguage: (String) -> Unit) {
             }
         }
         error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
-        item {
-            HorizontalDivider()
-            SectionTitle(stringResource(R.string.relay))
-            OutlinedTextField(
-                value = relay,
-                onValueChange = { relay = it },
-                label = { Text(stringResource(R.string.relay_label)) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Button(onClick = {
-                app.settings.edit().putString(NotiBridgeApp.KEY_RELAY_URL, relay.trim().ifEmpty { null }).apply()
-                scope.launch(Dispatchers.IO) { app.restartNode() }
-            }) { Text(stringResource(R.string.relay_save)) }
-        }
         item {
             SectionTitle(stringResource(R.string.app_rules))
             OutlinedTextField(
@@ -706,10 +704,9 @@ private fun SocialSignIn(status: CloudStatus, run: (() -> Unit) -> Unit, onError
     val scope = rememberCoroutineScope()
     var code by remember { mutableStateOf<DeviceCodeInfo?>(null) }
     if (!status.googleAvailable && !status.githubAvailable) return
-    Text(stringResource(R.string.or_continue_with), style = MaterialTheme.typography.bodySmall)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (status.googleAvailable) {
-            OutlinedButton(onClick = {
+            Button(onClick = {
                 scope.launch {
                     runCatching {
                         val clientId = withContext(Dispatchers.IO) { app.node().cloudGoogleWebClientId() }
@@ -720,7 +717,7 @@ private fun SocialSignIn(status: CloudStatus, run: (() -> Unit) -> Unit, onError
             }) { Text(stringResource(R.string.sign_in_google)) }
         }
         if (status.githubAvailable) {
-            OutlinedButton(onClick = {
+            Button(onClick = {
                 scope.launch(Dispatchers.IO) {
                     runCatching {
                         val info = app.node().cloudGithubBegin()
@@ -786,14 +783,18 @@ private fun AccountSection(status: CloudStatus, run: (() -> Unit) -> Unit) {
                 } else {
                     stringResource(R.string.never)
                 }
-                Text(stringResource(R.string.last_sync, last) + " · " + status.projectId, style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.last_sync, last), style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { run { app.node().cloudSync() } }) { Text(stringResource(R.string.sync_now)) }
                     OutlinedButton(onClick = { run { app.node().cloudSignOut() } }) { Text(stringResource(R.string.sign_out)) }
                 }
             }
-            !status.configured || editing -> {
-                if (!status.configured) Text(stringResource(R.string.firebase_not_configured), style = MaterialTheme.typography.bodySmall)
+            // 개발용: Firebase 프로젝트 값. 배포 빌드는 빌드 때 넣으므로 일반 사용자는 볼 일이 없다.
+            !status.configured && !editing -> {
+                Text(stringResource(R.string.firebase_not_configured), style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { editing = true }) { Text(stringResource(R.string.change_project)) }
+            }
+            editing -> {
                 OutlinedTextField(apiKey, { apiKey = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.api_key)) }, singleLine = true)
                 OutlinedTextField(projectId, { projectId = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.project_id)) }, singleLine = true)
                 Button(onClick = {
@@ -803,6 +804,11 @@ private fun AccountSection(status: CloudStatus, run: (() -> Unit) -> Unit) {
                 }) { Text(stringResource(R.string.save)) }
             }
             else -> {
+                // 버튼 한 번으로 로그인하는 소셜 로그인을 먼저, 이메일은 그 아래에 둔다.
+                SocialSignIn(status, run) { notice = it }
+                if (status.googleAvailable || status.githubAvailable) {
+                    Text(stringResource(R.string.or_continue_with), style = MaterialTheme.typography.bodySmall)
+                }
                 OutlinedTextField(
                     email,
                     { email = it },
@@ -848,8 +854,6 @@ private fun AccountSection(status: CloudStatus, run: (() -> Unit) -> Unit) {
                     }) { Text(stringResource(R.string.forgot_password)) }
                     TextButton(onClick = { editing = true }) { Text(stringResource(R.string.change_project)) }
                 }
-                SocialSignIn(status, run) { notice = it }
-                Text(status.projectId, style = MaterialTheme.typography.bodySmall)
             }
         }
         notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }

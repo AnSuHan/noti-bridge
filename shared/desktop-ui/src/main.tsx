@@ -124,10 +124,12 @@ function HiddenBody({ n }: { n: Notification }) {
     );
   }
   if (n.hidden_reason === "system") {
+    // 폰 OS 가 가린 내용은 PC 로 오지 않는다. 누르면 푸는 방법을 펼쳐 보여 준다.
     return (
-      <p className="muted" title={t.systemHiddenHelp}>
-        {t.bodyHiddenSystem}
-      </p>
+      <details className="hidden-body">
+        <summary className="muted">{t.bodyHiddenSystem}</summary>
+        <p className="muted small">{t.systemHiddenHelp}</p>
+      </details>
     );
   }
   return <p className="muted">{t.bodyHidden}</p>;
@@ -214,7 +216,16 @@ function filterName(f: Filter, t: Strings) {
 }
 
 function HiddenPanel({ state }: { state: State }) {
-  const { t } = useT();
+  const { t, lang } = useT();
+  // 숨긴 알림은 한 줄로 접어 두고, 누르면 펼쳐 전체 내용을 보여 준다.
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const toggle = (nid: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(nid)) next.delete(nid);
+      else next.add(nid);
+      return next;
+    });
   const apps = state.filters.filter((f) => f.kind === "app");
   const filterById = new Map(state.filters.map((f) => [f.id, f]));
   // 앱 필터에 걸린 알림은 위 "숨긴 앱"에서 한 번에 풀 수 있으므로 아래 목록에서 뺀다.
@@ -241,26 +252,48 @@ function HiddenPanel({ state }: { state: State }) {
       {items.length > 0 && <h2>{t.hiddenNotifications}</h2>}
       {items.map(({ notification: n, filter_id }) => {
         const filter = filterById.get(filter_id);
+        const open = expanded.has(n.nid);
         return (
-          <article className="card dim" key={n.nid}>
-            <header>
+          <article className={open ? "card dim" : "card dim collapsed"} key={n.nid}>
+            <header className="clickable" title={open ? t.collapse : t.expandTitle} onClick={() => toggle(n.nid)}>
               <Icon hash={n.icon_hash} />
-              <span className="app">{n.app_name}</span>
+              <span className="app grow">
+                {n.app_name}
+                {!open && n.title && <span className="muted small-inline"> · {n.title}</span>}
+              </span>
               {filter && <span className="badge">{t.byFilter(filterName(filter, t))}</span>}
+              <span className="chevron">{open ? "▾" : "▸"}</span>
             </header>
-            <h3>{n.title}</h3>
-            {n.body_hidden ? <HiddenBody n={n} /> : <p>{n.body}</p>}
-            <footer>
-              <span className="grow" />
-              <button
-                className="quiet"
-                onClick={() =>
-                  filter_id === 0 ? invoke("unhide", { nid: n.nid }) : invoke("remove_filter", { id: filter_id })
-                }
-              >
-                {t.showAgain}
-              </button>
-            </footer>
+            {open && (
+              <>
+                <h3>{n.title}</h3>
+                {n.body_hidden ? <HiddenBody n={n} /> : <p className="full-body">{n.body}</p>}
+                <footer>
+                  <time className="muted small-inline">
+                    {new Date(n.updated_at).toLocaleString(locale(lang), {
+                      month: "numeric",
+                      day: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </time>
+                  <span className="grow" />
+                  {!n.ongoing && (
+                    <button className="quiet" title={t.dismissTitle} onClick={() => invoke("dismiss", { nid: n.nid })}>
+                      {t.dismiss}
+                    </button>
+                  )}
+                  <button
+                    className="quiet"
+                    onClick={() =>
+                      filter_id === 0 ? invoke("unhide", { nid: n.nid }) : invoke("remove_filter", { id: filter_id })
+                    }
+                  >
+                    {t.showAgain}
+                  </button>
+                </footer>
+              </>
+            )}
           </article>
         );
       })}
@@ -296,7 +329,12 @@ function Notifications({ state }: { state: State }) {
           {t.hiddenToggle(state.hidden.length)}
         </button>
         <span className="grow" />
-        <button className="quiet" disabled={rest.length === 0} onClick={() => invoke("clear", { appPkg: null })}>
+        <button
+          className="quiet"
+          title={t.clearAllTitle}
+          disabled={rest.length === 0}
+          onClick={() => invoke("clear", { appPkg: null })}
+        >
           {t.clearAll}
         </button>
       </div>
@@ -384,12 +422,13 @@ function Devices({ state }: { state: State }) {
   }, [invite]);
   // 페어링이 끝나면 이미 쓴 QR 을 치운다.
   useEffect(() => setInvite(undefined), [state.peers.length]);
-  const pathLabel = { direct: t.pathDirect, relay: t.pathRelay, disconnected: t.pathDisconnected };
+  // 직접 연결인지 릴레이 경유인지는 사용자가 알 필요가 없어 연결 여부만 보여 준다.
+  const pathLabel = { direct: t.pathConnected, relay: t.pathConnected, disconnected: t.pathDisconnected };
   return (
     <section>
       {state.peers.map((p) => (
         <article className="card row" key={p.device_id}>
-          <span className={`dot ${p.path}`} />
+          <span className={`dot ${p.path === "disconnected" ? "" : "connected"}`} />
           <div className="grow">
             <h3>{p.name}</h3>
             <p className="muted">
@@ -535,15 +574,14 @@ function SocialButtons({ cloud, onError }: { cloud: Cloud; onError: (m: string) 
   };
   return (
     <>
-      <p className="muted divider">{t.orContinueWith}</p>
       <div className="row">
         {cloud.google_available && (
-          <button className="quiet social" disabled={!!busy} onClick={google}>
+          <button className="social" disabled={!!busy} onClick={google}>
             {busy === "google" ? t.googleWaiting : t.signInGoogle}
           </button>
         )}
         {cloud.github_available && (
-          <button className="quiet social" disabled={!!busy} onClick={github}>
+          <button className="social" disabled={!!busy} onClick={github}>
             {t.signInGithub}
           </button>
         )}
@@ -565,13 +603,11 @@ function Account({ state, onError }: { state: State; onError: (m: string) => voi
   const [googleSecret, setGoogleSecret] = useState("");
   const [githubId, setGithubId] = useState("");
   const [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState(false);
   const run = (cmd: string, args?: Record<string, unknown>, done?: () => void) => {
     setBusy(true);
     invoke(cmd, args)
       .then(() => {
         setPassword("");
-        setEditing(false);
         done?.();
       })
       .catch(onError)
@@ -581,58 +617,61 @@ function Account({ state, onError }: { state: State; onError: (m: string) => voi
     if (!email.trim()) return onError(t.enterEmailFirst);
     run("cloud_password_reset", { email }, () => onError(t.resetSent(email.trim())));
   };
+  const social = cloud.google_available || cloud.github_available;
+  // 개발용: Firebase 프로젝트와 OAuth 클라이언트 값. 배포 빌드는 빌드 때 넣으므로 일반 사용자는 볼 일이 없다.
+  const developer = (
+    <details className="developer">
+      <summary className="muted small-inline">{t.developerSettings}</summary>
+      <div className="row">
+        <input className="grow" value={apiKey} placeholder={t.apiKey} onChange={(e) => setApiKey(e.target.value)} />
+      </div>
+      <div className="row">
+        <input className="grow" value={projectId} placeholder={t.projectId} onChange={(e) => setProjectId(e.target.value)} />
+        <button disabled={busy} onClick={() => run("cloud_set_config", { apiKey, projectId })}>
+          {t.save}
+        </button>
+      </div>
+      {cloud.configured && (
+        <>
+          <p className="muted small">{t.socialConfigHint}</p>
+          <div className="row">
+            <input className="grow" value={googleId} placeholder={t.googleClientId} onChange={(e) => setGoogleId(e.target.value)} />
+          </div>
+          <div className="row">
+            <input
+              className="grow"
+              value={googleSecret}
+              placeholder={t.googleClientSecret}
+              onChange={(e) => setGoogleSecret(e.target.value)}
+            />
+          </div>
+          <div className="row">
+            <input className="grow" value={githubId} placeholder={t.githubClientId} onChange={(e) => setGithubId(e.target.value)} />
+            <button
+              disabled={busy}
+              onClick={() =>
+                run("cloud_set_social", { googleClientId: googleId, googleClientSecret: googleSecret, githubClientId: githubId })
+              }
+            >
+              {t.save}
+            </button>
+          </div>
+          <p className="muted small">{cloud.project_id}</p>
+        </>
+      )}
+    </details>
+  );
   return (
     <>
       <h2>{t.account}</h2>
       <p className="muted small">{t.accountHint}</p>
-      {(!cloud.configured || editing) && !cloud.signed_in ? (
-        <>
-          {!cloud.configured && <p className="muted small">{t.firebaseNotConfigured}</p>}
-          <div className="row">
-            <input className="grow" value={apiKey} placeholder={t.apiKey} onChange={(e) => setApiKey(e.target.value)} />
-          </div>
-          <div className="row">
-            <input className="grow" value={projectId} placeholder={t.projectId} onChange={(e) => setProjectId(e.target.value)} />
-            <button disabled={busy} onClick={() => run("cloud_set_config", { apiKey, projectId })}>
-              {t.save}
-            </button>
-          </div>
-          {cloud.configured && (
-            <>
-              <h2>{t.socialConfig}</h2>
-              <p className="muted small">{t.socialConfigHint}</p>
-              <div className="row">
-                <input className="grow" value={googleId} placeholder={t.googleClientId} onChange={(e) => setGoogleId(e.target.value)} />
-              </div>
-              <div className="row">
-                <input
-                  className="grow"
-                  value={googleSecret}
-                  placeholder={t.googleClientSecret}
-                  onChange={(e) => setGoogleSecret(e.target.value)}
-                />
-              </div>
-              <div className="row">
-                <input className="grow" value={githubId} placeholder={t.githubClientId} onChange={(e) => setGithubId(e.target.value)} />
-                <button
-                  disabled={busy}
-                  onClick={() =>
-                    run("cloud_set_social", { googleClientId: googleId, googleClientSecret: googleSecret, githubClientId: githubId })
-                  }
-                >
-                  {t.save}
-                </button>
-              </div>
-            </>
-          )}
-        </>
-      ) : cloud.signed_in ? (
+      {cloud.signed_in ? (
         <>
           <p>
             {t.signedInAs(cloud.email)} <span className="badge">{t.provider(cloud.provider)}</span>
           </p>
           <p className="muted small">
-            {t.lastSync(cloud.last_sync ? new Date(cloud.last_sync).toLocaleString(locale(lang)) : t.never)} · {cloud.project_id}
+            {t.lastSync(cloud.last_sync ? new Date(cloud.last_sync).toLocaleString(locale(lang)) : t.never)}
           </p>
           <div className="row">
             <button disabled={busy} onClick={() => run("cloud_sync")}>
@@ -643,8 +682,16 @@ function Account({ state, onError }: { state: State; onError: (m: string) => voi
             </button>
           </div>
         </>
+      ) : !cloud.configured ? (
+        <>
+          <p className="muted small">{t.firebaseNotConfigured}</p>
+          {developer}
+        </>
       ) : (
         <>
+          {/* 버튼 한 번으로 로그인하는 소셜 로그인을 먼저, 이메일은 그 아래에 둔다. */}
+          <SocialButtons cloud={cloud} onError={onError} />
+          {social && <p className="muted divider">{t.orEmail}</p>}
           <div className="row">
             <input className="grow" type="email" value={email} placeholder={t.email} onChange={(e) => setEmail(e.target.value)} />
           </div>
@@ -655,6 +702,7 @@ function Account({ state, onError }: { state: State; onError: (m: string) => voi
               value={password}
               placeholder={t.password}
               onChange={(e) => setPassword(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && run("cloud_sign_in", { email, password, create: false })}
             />
           </div>
           <div className="row">
@@ -669,13 +717,7 @@ function Account({ state, onError }: { state: State; onError: (m: string) => voi
               {t.forgotPassword}
             </button>
           </div>
-          <SocialButtons cloud={cloud} onError={onError} />
-          <div className="row">
-            <span className="muted small-inline grow">{cloud.project_id}</span>
-            <button className="link" onClick={() => setEditing(true)}>
-              {t.changeProject}
-            </button>
-          </div>
+          {developer}
         </>
       )}
     </>
@@ -684,7 +726,6 @@ function Account({ state, onError }: { state: State; onError: (m: string) => voi
 
 function Settings({ state, onError }: { state: State; onError: (m: string) => void }) {
   const { t } = useT();
-  const [relay, setRelay] = useState(state.relay_url);
   const [pkg, setPkg] = useState("");
   const policies: [Policy, string][] = [
     ["allow", t.policyAllow],
@@ -719,11 +760,6 @@ function Settings({ state, onError }: { state: State; onError: (m: string) => vo
         {t.dndSync}
       </label>
       <Account state={state} onError={onError} />
-      <h2>{t.relay}</h2>
-      <div className="row">
-        <input className="grow" value={relay} placeholder={t.relayPlaceholder} onChange={(e) => setRelay(e.target.value)} />
-        <button onClick={() => invoke("set_relay", { relayUrl: relay })}>{t.saveRestart}</button>
-      </div>
       <CaptureNotice state={state} />
       {state.can_capture && (
         <>
@@ -860,7 +896,7 @@ function App() {
         </nav>
         {tab === "notifications" && <Notifications state={state} />}
         {tab === "devices" && <Devices state={state} />}
-        {tab === "settings" && <Settings state={state} key={state.relay_url} onError={setMessage} />}
+        {tab === "settings" && <Settings state={state} onError={setMessage} />}
         {tab === "about" && <About state={state} />}
         {code && (
           <div className="modal">

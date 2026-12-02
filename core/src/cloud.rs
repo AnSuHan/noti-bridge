@@ -43,11 +43,29 @@ fn env_value(value: Option<&'static str>) -> String {
     value.map(str::trim).unwrap_or_default().to_owned()
 }
 
+/// noti-bridge 공식 Firebase 프로젝트. 사용자는 앱에서 가입·로그인만 하면 된다.
+/// Firebase 웹 API 키는 비밀이 아니다(프로젝트 식별용). 데이터 보호는 firebase/firestore.rules 가 맡는다.
+/// 다른 프로젝트로 빌드하려면 NOTIBRIDGE_FIREBASE_API_KEY / NOTIBRIDGE_FIREBASE_PROJECT_ID 를 넣는다.
+const DEFAULT_API_KEY: &str = "AIzaSyAII_xo2-NKqGTElLSgRfoEbjbSB2iZdJQ";
+const DEFAULT_PROJECT_ID: &str = "noti-bridge-app";
+/// 공식 프로젝트의 Google 로그인 값. 웹 클라이언트는 Firebase 가 만든 것으로 Android 가 쓴다.
+/// 데스크톱 클라이언트 비밀번호는 저장소에 두지 않고 빌드 때 NOTIBRIDGE_GOOGLE_CLIENT_SECRET 로 넣는다
+/// (배포 빌드는 git 에 올리지 않는 .cargo/config.toml 의 [env]). 없으면 PC 의 Google 버튼만 숨는다.
+const DEFAULT_GOOGLE_CLIENT_ID: &str = "899347566781-crvvjtk23t77a8essmmltrmg1beg8gb9.apps.googleusercontent.com";
+const DEFAULT_GOOGLE_WEB_CLIENT_ID: &str = "899347566781-9i2qv6jfrj6jnq7id1e193tot5c9ha9f.apps.googleusercontent.com";
+
+/// 빌드 환경 변수가 비어 있으면 기본값을 쓴다.
+fn env_or(value: Option<&'static str>, default: &str) -> String {
+    let value = env_value(value);
+    if value.is_empty() { default.to_owned() } else { value }
+}
+
 impl CloudConfig {
-    /// 빌드 때 넣은 기본 프로젝트. API 키와 프로젝트 ID 가 둘 다 있어야 쓴다.
+    /// 빌드 때 넣은 기본 프로젝트. 환경 변수가 없으면 공식 프로젝트를 쓴다.
     pub fn built_in() -> Option<Self> {
-        let api_key = env_value(option_env!("NOTIBRIDGE_FIREBASE_API_KEY"));
-        let project_id = env_value(option_env!("NOTIBRIDGE_FIREBASE_PROJECT_ID"));
+        // 빈 값(설정하지 않은 CI 비밀 등)도 없는 것으로 본다.
+        let api_key = env_or(option_env!("NOTIBRIDGE_FIREBASE_API_KEY"), DEFAULT_API_KEY);
+        let project_id = env_or(option_env!("NOTIBRIDGE_FIREBASE_PROJECT_ID"), DEFAULT_PROJECT_ID);
         (!api_key.is_empty() && !project_id.is_empty()).then(|| Self {
             api_key,
             project_id,
@@ -58,9 +76,9 @@ impl CloudConfig {
     /// 빌드 때 넣은 소셜 로그인 값. 앱 설정에서 Firebase 프로젝트만 바꿔 넣어도 이 값은 쓴다.
     pub fn social_built_in() -> Self {
         Self {
-            google_client_id: env_value(option_env!("NOTIBRIDGE_GOOGLE_CLIENT_ID")),
+            google_client_id: env_or(option_env!("NOTIBRIDGE_GOOGLE_CLIENT_ID"), DEFAULT_GOOGLE_CLIENT_ID),
             google_client_secret: env_value(option_env!("NOTIBRIDGE_GOOGLE_CLIENT_SECRET")),
-            google_web_client_id: env_value(option_env!("NOTIBRIDGE_GOOGLE_WEB_CLIENT_ID")),
+            google_web_client_id: env_or(option_env!("NOTIBRIDGE_GOOGLE_WEB_CLIENT_ID"), DEFAULT_GOOGLE_WEB_CLIENT_ID),
             github_client_id: env_value(option_env!("NOTIBRIDGE_GITHUB_CLIENT_ID")),
             ..Self::default()
         }

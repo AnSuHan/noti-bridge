@@ -32,6 +32,12 @@ class NotiListenerService : NotificationListenerService() {
         override fun sizeOf(key: String, value: ByteArray) = value.size
     }
 
+    /**
+     * 앱별로, 내용 없이 "새 알림" 같은 요약만 들어 있어 보낸 알림의 key. 작업 스레드(worker)에서만 쓴다.
+     * 카카오톡은 요약 알림을 실제 메시지 알림보다 먼저 올리기도 해서, 실제 내용이 오면 앞서 보낸 요약을 내린다.
+     */
+    private val genericKeys = HashMap<String, MutableSet<String>>()
+
     private val handler = BridgeEventHandler { event ->
         worker.execute { runCatching { handle(event) }.onFailure { Log.w(TAG, "원격 요청 처리 실패", it) } }
     }
@@ -58,7 +64,10 @@ class NotiListenerService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap, reason: Int) {
         if (!shouldMirror(sbn)) return
         val removal = if (reason == REASON_TIMEOUT) RemovalReason.EXPIRED else RemovalReason.DISMISSED
-        worker.execute { runCatching { app.node().captureRemoved(sbn.key, removal) } }
+        worker.execute {
+            genericKeys[sbn.packageName]?.remove(sbn.key)
+            runCatching { app.node().captureRemoved(sbn.key, removal) }
+        }
     }
 
     override fun onInterruptionFilterChanged(interruptionFilter: Int) {
@@ -88,13 +97,25 @@ class NotiListenerService : NotificationListenerService() {
         // 제목은 앱 이름, 본문은 시스템 문구 "Sensitive notification content hidden". 이 문구를 본문으로 보내지 않는다.
         val redacted = isRedacted(extras.getCharSequence(Notification.EXTRA_TEXT))
         val body = if (redacted) "" else extractBody(n)
-        // 카카오톡은 여러 대화방 알림을 묶을 때 "새 메시지 N개" 같은 요약만 든 알림을 따로 올린다(요약 표시가 없는 경우도 있다).
-        // 같은 그룹에 내용이 있는 알림이 있으면 요약은 보내지 않는다. 이미 보낸 요약이면 내린다.
-        if (!redacted && isGeneric(body) && hasRicherSibling(sbn)) {
-            app.node().captureRemoved(sbn.key, RemovalReason.DISMISSED)
-            return
-        }
         val title = extractTitle(n)
+        // 카카오톡은 여러 대화방 알림을 묶을 때 "새 알림", "새 메시지 N개" 같은 요약만 든 알림을 따로 올린다
+        // (요약 표시 플래그가 없고, 그룹 키가 실제 메시지와 다를 때도 있다).
+        // 같은 앱에 내용이 있는 알림이 있으면 요약은 보내지 않는다. 이미 보낸 요약이면 내린다.
+        val generic = !redacted && (isGeneric(body) || (body.isBlank() && isGeneric(title)))
+        val pkg = sbn.packageName
+        if (generic) {
+            if (hasRicherSibling(sbn)) {
+                genericKeys[pkg]?.remove(sbn.key)
+                app.node().captureRemoved(sbn.key, RemovalReason.DISMISSED)
+                return
+            }
+            genericKeys.getOrPut(pkg) { mutableSetOf() }.add(sbn.key)
+        } else if (!redacted && body.isNotBlank()) {
+            // 실제 내용이 왔으니 앞서 보낸 같은 앱의 요약 알림을 다른 기기에서 내린다(폰 알림은 그대로 둔다).
+            genericKeys.remove(pkg)?.filter { it != sbn.key }?.forEach {
+                app.node().captureRemoved(it, RemovalReason.DISMISSED)
+            }
+        }
         app.node().capturePosted(
             CapturedNotification(
                 key = sbn.key,
@@ -121,9 +142,8 @@ class NotiListenerService : NotificationListenerService() {
     }
 
     private fun hasRicherSibling(sbn: StatusBarNotification): Boolean {
-        val group = sbn.groupKey ?: return false
         return activeNotifications.orEmpty().any {
-            it.key != sbn.key && it.groupKey == group && it.packageName == sbn.packageName &&
+            it.key != sbn.key && it.packageName == sbn.packageName &&
                 it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 &&
                 extractBody(it.notification).let { body -> body.isNotBlank() && !isGeneric(body) }
         }
@@ -265,6 +285,9 @@ class NotiListenerService : NotificationListenerService() {
             Regex("""^새(로운)?\s*(메시지|메세지|알림|소식)(가|이)?\s*(\d+\s*개)?\s*(있습니다|도착했습니다|왔습니다)?\.?$"""),
             Regex("""^(메시지|메세지|알림)\s*\d+\s*개$"""),
             Regex("""^\d+\s*개의\s*(새\s*)?(메시지|메세지|알림)$"""),
+            // "2개의 채팅방에서 새 메시지 5개", "대화방 3개의 새 메시지" 처럼 여러 대화방을 묶은 요약.
+            Regex("""^(\d+\s*개의?\s*)?(대화방|채팅방|채팅|대화)(\s*\d+\s*개)?(에서|의)?\s*(새\s*)?(메시지|메세지|알림)(\s*\d+\s*개)?\.?$"""),
+            Regex("""^\d+\s+(new\s+)?messages?\s+(from|in)\s+\d+\s+(chats?|conversations?)\.?$""", RegexOption.IGNORE_CASE),
             Regex("""^\d+\s*new\s+(messages?|notifications?)$""", RegexOption.IGNORE_CASE),
             Regex("""^new\s+(messages?|notifications?)(\s*\(\d+\))?\.?$""", RegexOption.IGNORE_CASE),
             Regex("""^you have (a )?new (messages?|notifications?)\.?$""", RegexOption.IGNORE_CASE),

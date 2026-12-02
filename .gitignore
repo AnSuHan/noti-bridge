@@ -40,3 +40,4 @@ keystore.properties
 
 # Firebase 에뮬레이터 로그
 *-debug.log
+.cargo/config.toml

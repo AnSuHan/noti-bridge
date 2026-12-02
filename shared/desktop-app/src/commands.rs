@@ -364,7 +364,8 @@ pub fn unhide(bridge: BridgeState<'_>, nid: String) -> Result<(), String> {
 /// "닫으면 폰 알림도 지우기" 설정을 따른다: 꺼져 있으면 숨기기만 한다.
 #[tauri::command]
 pub fn clear(bridge: BridgeState<'_>, app_pkg: Option<String>) -> Result<(), String> {
-    node(&bridge)?.clear(app_pkg.as_deref(), crate::toast_close_dismisses()).map_err(err)
+    // "지우기"는 숨기기가 아니라 원본까지 지운다. 재생 중 알림과 고정한 알림은 코어가 남긴다.
+    node(&bridge)?.clear(app_pkg.as_deref(), true).map_err(err)
 }
 
 #[tauri::command]
