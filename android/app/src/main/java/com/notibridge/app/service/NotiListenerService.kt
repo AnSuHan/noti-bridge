@@ -1,7 +1,9 @@
 package com.notibridge.app.service
 
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.Intent
 import android.graphics.Bitmap
@@ -38,6 +40,13 @@ class NotiListenerService : NotificationListenerService() {
      */
     private val genericKeys = HashMap<String, MutableSet<String>>()
 
+    /**
+     * OS 가 내용을 가린 알림(인증번호 문자 등)의 key 별 마지막 시각(Notification.when). 작업 스레드에서만 쓴다.
+     * 가린 알림은 제목(앱 이름)과 빈 본문만 와서, 같은 대화방에 인증번호 문자가 또 오면 코어가 "바뀐 것 없음"으로 보고
+     * 다른 기기에 새 알림을 띄우지 않았다. 시각이 바뀌었으면 새 메시지로 보고 다시 올린다.
+     */
+    private val redactedWhen = HashMap<String, Long>()
+
     private val handler = BridgeEventHandler { event ->
         worker.execute { runCatching { handle(event) }.onFailure { Log.w(TAG, "원격 요청 처리 실패", it) } }
     }
@@ -66,6 +75,7 @@ class NotiListenerService : NotificationListenerService() {
         val removal = if (reason == REASON_TIMEOUT) RemovalReason.EXPIRED else RemovalReason.DISMISSED
         worker.execute {
             genericKeys[sbn.packageName]?.remove(sbn.key)
+            redactedWhen.remove(sbn.key)
             runCatching { app.node().captureRemoved(sbn.key, removal) }
         }
     }
@@ -103,6 +113,20 @@ class NotiListenerService : NotificationListenerService() {
         // 같은 앱에 내용이 있는 알림이 있으면 요약은 보내지 않는다. 이미 보낸 요약이면 내린다.
         val generic = !redacted && (isGeneric(body) || (body.isBlank() && isGeneric(title)))
         val pkg = sbn.packageName
+        // Android 15+ 는 민감 알림(OTP 등)의 본문을 비워서 준다. 이를 구분하는 공개 API 는 없어,
+        // 대화형·목록형까지 모두 읽고도 본문이 없을 때만 숨겨진 것으로 본다.
+        val hiddenByOs = redacted || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && body.isBlank() && !isMedia(n))
+        // 시스템 문구로 가려진 것이 확실할 때만 한다. 본문 없이 제목만 바꿔 가며 갱신하는 알림까지 다시 올리면 깜빡인다.
+        if (redacted) {
+            val time = n.`when`.takeIf { it > 0 } ?: sbn.postTime
+            val previous = redactedWhen.put(sbn.key, time)
+            if (previous != null && previous != time) {
+                // 가린 알림은 내용이 늘 같아 보이므로, 앞의 것을 내리고 새 알림으로 다시 올린다(다른 기기에 팝업된다).
+                app.node().captureRemoved(sbn.key, RemovalReason.DISMISSED)
+            }
+        } else {
+            redactedWhen.remove(sbn.key)
+        }
         if (generic) {
             if (hasRicherSibling(sbn)) {
                 genericKeys[pkg]?.remove(sbn.key)
@@ -127,9 +151,7 @@ class NotiListenerService : NotificationListenerService() {
                     ActionInfo(index.toString(), action.title?.toString().orEmpty(), action.replyInput() != null)
                 },
                 iconPng = appIcon(sbn.packageName),
-                // Android 15+ 는 민감 알림(OTP 등)의 본문을 비워서 준다. 이를 구분하는 공개 API 는 없어,
-                // 대화형·목록형까지 모두 읽고도 본문이 없을 때만 숨겨진 것으로 본다.
-                bodyHidden = redacted || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && body.isBlank() && !isMedia(n)),
+                bodyHidden = hiddenByOs,
                 ongoing = isMedia(n),
             ),
         )
@@ -231,7 +253,7 @@ class NotiListenerService : NotificationListenerService() {
     private fun handle(event: NodeEvent) {
         when (event) {
             is NodeEvent.CancelLocal -> cancelIfClearable(event.key)
-            is NodeEvent.InvokeAction -> findAction(event.key, event.actionId)?.actionIntent?.send()
+            is NodeEvent.InvokeAction -> findAction(event.key, event.actionId)?.let { sendAction(it, null) }
             is NodeEvent.SendReply -> sendReply(event)
             is NodeEvent.DndChanged -> requestInterruptionFilter(
                 if (event.enabled) INTERRUPTION_FILTER_PRIORITY else INTERRUPTION_FILTER_ALL,
@@ -266,7 +288,28 @@ class NotiListenerService : NotificationListenerService() {
             intent,
             Bundle().apply { putCharSequence(input.resultKey, event.text) },
         )
-        action.actionIntent.send(this, 0, intent)
+        sendAction(action, intent)
+    }
+
+    /**
+     * 원격에서 누른 액션(Gmail "읽음으로 표시" 등)을 원래 앱에 보낸다.
+     * targetSdk 34 부터는 보내는 쪽이 명시하지 않으면 PendingIntent 가 화면(액티비티)을 여는 액션이 막힐 수 있어
+     * 백그라운드 시작을 허용한다고 밝힌다. 실패하면 어떤 앱의 어떤 액션인지 남긴다.
+     */
+    private fun sendAction(action: Notification.Action, fillIn: Intent?) {
+        val intent: PendingIntent = action.actionIntent ?: return
+        val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ActivityOptions.makeBasic().apply {
+                setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+            }.toBundle()
+        } else {
+            null
+        }
+        try {
+            intent.send(this, 0, fillIn, null, null, null, options)
+        } catch (e: PendingIntent.CanceledException) {
+            Log.w(TAG, "액션을 보내지 못함(원래 앱이 취소함): ${intent.creatorPackage} / ${action.title}", e)
+        }
     }
 
     override fun onDestroy() {

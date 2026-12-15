@@ -112,12 +112,18 @@ fn toast_xml(n: &NotificationRecord, icon: Option<&Path>, header: bool) -> Strin
     let logo = icon
         .map(|p| format!(r#"<image placement="appLogoOverride" hint-crop="circle" src="{}"/>"#, escape(&p.to_string_lossy())))
         .unwrap_or_default();
+    // 토스트 스키마는 <actions> 안에서 <input> 이 모든 <action> 보다 앞에 오도록 정한다(input{0,5} action{0,5}).
+    // Gmail 처럼 "읽음으로 표시"·"보관처리" 뒤에 "답장"이 오는 알림은 예전에는 input 이 action 사이에 끼어
+    // 스키마에 맞지 않았다. 입력란은 하나만 두고 맨 앞에 넣는다.
+    let mut inputs = String::new();
     let mut actions = String::new();
     for action in n.actions.iter().take(MAX_ACTIONS) {
         let content = escape(&action.title);
         let id = escape(&action.id);
         if action.accepts_reply {
-            actions.push_str(&format!(r#"<input id="{REPLY_INPUT}" type="text" placeHolderContent="{placeholder}"/>"#));
+            if inputs.is_empty() {
+                inputs = format!(r#"<input id="{REPLY_INPUT}" type="text" placeHolderContent="{placeholder}"/>"#);
+            }
             actions.push_str(&format!(
                 r#"<action content="{content}" arguments="reply:{id}" hint-inputId="{REPLY_INPUT}" activationType="foreground"/>"#
             ));
@@ -134,7 +140,7 @@ fn toast_xml(n: &NotificationRecord, icon: Option<&Path>, header: bool) -> Strin
         String::new()
     };
     format!(
-        r#"<toast>{header}<visual><binding template="ToastGeneric"><text>{}</text><text>{}</text><text placement="attribution">{}</text>{logo}</binding></visual><actions>{actions}</actions></toast>"#,
+        r#"<toast>{header}<visual><binding template="ToastGeneric"><text>{}</text><text>{}</text><text placement="attribution">{}</text>{logo}</binding></visual><actions>{inputs}{actions}</actions></toast>"#,
         escape(title),
         escape(body),
         escape(&n.app_name),
@@ -434,6 +440,22 @@ mod tests {
         let doc = XmlDocument::new().unwrap();
         doc.LoadXml(&HSTRING::from(xml)).unwrap();
         ToastNotification::CreateToastNotification(&doc).unwrap();
+    }
+
+    /// Gmail 처럼 답장이 마지막 액션이어도 입력란이 모든 버튼보다 앞에 오고, 하나만 들어간다.
+    #[test]
+    fn reply_input_comes_before_all_buttons() {
+        let actions = vec![
+            ActionInfo { id: "0".into(), title: "읽음으로 표시".into(), accepts_reply: false },
+            ActionInfo { id: "1".into(), title: "보관처리".into(), accepts_reply: false },
+            ActionInfo { id: "2".into(), title: "답장".into(), accepts_reply: true },
+            ActionInfo { id: "3".into(), title: "전체 답장".into(), accepts_reply: true },
+        ];
+        let xml = toast_xml(&sample("보낸 사람", "제목", actions), None, false);
+        let block = &xml[xml.find("<actions>").unwrap()..];
+        assert!(block.starts_with("<actions><input "));
+        assert_eq!(block.matches("<input ").count(), 1);
+        assert!(block.find("<input ").unwrap() < block.find("<action ").unwrap());
     }
 
     #[test]

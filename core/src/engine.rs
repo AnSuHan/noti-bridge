@@ -1186,6 +1186,26 @@ mod tests {
         assert!(a.capture_posted(otp, NOW).unwrap().is_empty());
     }
 
+    /// OS 가 가린 인증번호 문자는 내용이 늘 같아 보인다. 같은 대화방에 새 문자가 오면 폰 앱은 앞의 것을 내리고
+    /// 다시 올리며, PC 는 이를 새 알림으로 받아 팝업한다.
+    #[test]
+    fn redacted_repost_after_removal_alerts_again() {
+        let (phone, pc) = pair();
+        let mut otp = captured("sms", "");
+        otp.body_hidden = true;
+        phone.capture_posted(otp.clone(), NOW).unwrap();
+        sync(&phone, &pc);
+        // 그대로 다시 올리면 바뀐 것이 없어 무시된다(이전 동작).
+        assert!(phone.capture_posted(otp.clone(), NOW + 1).unwrap().is_empty());
+
+        phone.capture_removed("sms", RemovalReason::Dismissed, NOW + 2).unwrap();
+        phone.capture_posted(otp, NOW + 2).unwrap();
+        let events = sync(&phone, &pc);
+        assert!(events.iter().any(|e| matches!(e, NodeEvent::NotificationRemoved { .. })));
+        assert!(events.iter().any(|e| matches!(e, NodeEvent::NotificationChanged { alert: true, .. })));
+        assert_eq!(pc.visible_notifications().unwrap().len(), 1);
+    }
+
     #[test]
     fn app_rule_set_on_pc_reaches_phone_and_reveals_body() {
         let (phone, pc) = pair();

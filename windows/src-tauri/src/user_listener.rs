@@ -1,13 +1,14 @@
 //! PC 알림을 폰으로 보내기 위한 UserNotificationListener. 패키지 ID(MSIX)가 있어야 동작한다.
 
-use std::collections::HashSet;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use noti_bridge_desktop::noti_bridge_core::{CapturedNotification, Node, RemovalReason};
 use windows::UI::Notifications::Management::{UserNotificationListener, UserNotificationListenerAccessStatus};
 use windows::UI::Notifications::{KnownNotificationBindings, NotificationBinding, NotificationKinds, UserNotification};
+
+use crate::pc_keys::{KeyTracker, Signature};
 
 const OWN_DISPLAY_NAME: &str = "noti-bridge";
 const POLL_INTERVAL: Duration = Duration::from_secs(3);
@@ -24,6 +25,8 @@ pub struct CaptureHandle {
     state: Arc<AtomicU8>,
     /// 앱 규칙이 바뀌면 이미 본 알림도 다시 읽어 새 규칙(본문 숨김 해제 등)을 적용한다.
     rescan: Arc<AtomicBool>,
+    /// 토스트 Id 와 코어에 넘긴 key 의 대응. 다시 뜬 토스트는 Id 가 바뀌어도 key 를 이어 쓴다.
+    keys: Arc<Mutex<KeyTracker>>,
 }
 
 /// ToastGeneric 이 아닌 예전 템플릿(ToastText02 등)으로 띄운 알림도 있어, 없으면 첫 바인딩을 쓴다.
@@ -69,28 +72,46 @@ fn describe(n: &UserNotification) -> windows::core::Result<Option<CapturedNotifi
     }))
 }
 
-fn poll(listener: &UserNotificationListener, node: &Node, seen: &mut HashSet<u32>) -> windows::core::Result<()> {
+/// 토스트 목록을 읽어 새 알림은 캡처하고, 사라진 알림은 지운 것으로 처리한다.
+/// 같은 내용으로 다시 뜬 토스트는 key 를 이어 써서 코어가 바뀐 것이 없다고 보고 무시한다(pc_keys 참고).
+fn poll(listener: &UserNotificationListener, node: &Node, keys: &Mutex<KeyTracker>, rescan: bool) -> windows::core::Result<()> {
     let current = listener.GetNotificationsAsync(NotificationKinds::Toast)?.join()?;
-    let mut now = HashSet::new();
+    let mut by_id = Vec::new();
     for n in current {
         let Ok(id) = n.Id() else { continue };
-        now.insert(id);
-        if seen.contains(&id) {
-            continue;
-        }
+        by_id.push((id, n));
+    }
+    let present: Vec<u32> = by_id.iter().map(|(id, _)| *id).collect();
+    let fresh = keys.lock().unwrap().observe(&present, rescan);
+    let mut posted = Vec::new();
+    for (id, n) in by_id.iter().filter(|(id, _)| fresh.contains(id)) {
         // 알림 하나를 읽지 못해도(형식이 다른 토스트 등) 나머지는 계속 읽는다.
-        match describe(&n) {
-            Ok(Some(captured)) => {
-                let _ = node.capture_posted(captured);
+        let captured = match describe(n) {
+            Ok(captured) => captured,
+            Err(e) => {
+                tracing::debug!("PC 알림을 읽지 못함: {e}");
+                None
             }
-            Ok(None) => {}
-            Err(e) => tracing::debug!("PC 알림을 읽지 못함: {e}"),
+        };
+        let signature = captured.as_ref().map(|c| Signature {
+            app: c.app_pkg.clone(),
+            title: c.title.clone(),
+            body: c.body.clone(),
+        });
+        let key = keys.lock().unwrap().assign(*id, signature);
+        if let Some(mut captured) = captured {
+            captured.key = key;
+            posted.push(captured);
         }
     }
-    for gone in seen.difference(&now) {
-        let _ = node.capture_removed(&gone.to_string(), RemovalReason::Dismissed);
+    let gone = keys.lock().unwrap().expire();
+    // 코어 호출 중에는 잠금을 잡지 않는다(이벤트 처리기가 remove 로 같은 잠금을 잡을 수 있다).
+    for captured in posted {
+        let _ = node.capture_posted(captured);
     }
-    *seen = now;
+    for key in gone {
+        let _ = node.capture_removed(&key, RemovalReason::Dismissed);
+    }
     Ok(())
 }
 
@@ -100,6 +121,7 @@ impl CaptureHandle {
     pub fn start(&self, node: Node) {
         let state = self.state.clone();
         let rescan = self.rescan.clone();
+        let keys = self.keys.clone();
         std::thread::spawn(move || {
             let Ok(listener) = UserNotificationListener::Current() else {
                 state.store(UNAVAILABLE, Ordering::Relaxed);
@@ -116,13 +138,10 @@ impl CaptureHandle {
                 }
             }
             state.store(ALLOWED, Ordering::Relaxed);
-            let mut seen = HashSet::new();
             loop {
-                if rescan.swap(false, Ordering::Relaxed) {
-                    // 지운 것으로 처리하지 않도록 비교 대상만 비운다. 내용이 같으면 코어가 무시한다.
-                    seen.clear();
-                }
-                if let Err(e) = poll(&listener, &node, &mut seen) {
+                // 다시 읽어도 key 는 그대로라 지운 것으로 처리하지 않는다. 내용이 같으면 코어가 무시한다.
+                let again = rescan.swap(false, Ordering::Relaxed);
+                if let Err(e) = poll(&listener, &node, &keys, again) {
                     tracing::debug!("PC 알림 목록을 읽지 못함: {e}");
                 }
                 std::thread::sleep(POLL_INTERVAL);
@@ -145,7 +164,8 @@ impl CaptureHandle {
     }
 
     pub fn remove(&self, key: &str) {
-        let Ok(id) = key.parse::<u32>() else { return };
+        // 다시 뜬 토스트는 key 와 Id 가 다르므로 지금의 Id 를 찾는다.
+        let Some(id) = self.keys.lock().unwrap().current_id(key) else { return };
         if let Ok(listener) = UserNotificationListener::Current() {
             let _ = listener.RemoveNotification(id);
         }
