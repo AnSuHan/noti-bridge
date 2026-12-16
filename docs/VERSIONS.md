@@ -1,5 +1,15 @@
 # noti-bridge 버전 기록
 
+## v0.0.5 (2026-12-16)
+
+사용자에게 보이는 변경 요약은 [CHANGELOG.md](../CHANGELOG.md) 에 있다.
+
+- Windows PC 알림 키: `pc_keys.rs` 의 `KeyTracker` 가 토스트 Id 를 안정 키로 잇는다. 같은 앱·제목·본문으로 다시 뜬 토스트는 사라진 항목의 키를 물려받고, 두 번 연속 폴링에서 안 보여야 삭제한다(`MISSING_POLLS = 2`). 단위 테스트 8개.
+- 토스트 XML: `<input id="reply">` 를 모든 `<action>` 앞에 둔다(스키마 input 다음 action). 테스트 `reply_input_comes_before_all_buttons`.
+- Android 액션 실행: `sendAction` 이 API 34 이상에서 `setPendingIntentBackgroundActivityStartMode(ALLOWED)` 를 넘기고 `CanceledException` 을 로그로 남긴다.
+- Android 15 가린 OTP: 가려진 알림의 `when` 이 바뀌면 `captureRemoved(DISMISSED)` 후 다시 올려 상대가 다시 알린다. 코어 테스트 `redacted_repost_after_removal_alerts_again`.
+- 검증: `cargo test -p noti-bridge-core` 통과. Windows 크레이트와 Android 앱은 이 버전에서 빌드 확인을 못 했다(CI 미실행).
+
 ## v0.0.4 (2026-12-02)
 
 사용자에게 보이는 변경 요약은 [CHANGELOG.md](../CHANGELOG.md) 에 있다.

@@ -15,6 +15,24 @@ struct Entry {
 
 const NOTES: &[Entry] = &[
     Entry {
+        version: "0.0.5",
+        date: "2026-12-16",
+        items: &[
+            (
+                "Windows 스토어판에서 하이웍스·다음메일처럼 알림을 다시 띄우는 앱 때문에 알림 순서가 계속 바뀌며 깜빡이던 문제를 고쳤습니다.",
+                "Fixed the notification list reordering and flickering in the Windows Store version when apps such as Hiworks or Daum Mail re-show their notifications.",
+            ),
+            (
+                "PC 알림의 Gmail '읽음으로 표시' 같은 버튼이 폰에서 더 확실히 동작하도록 고쳤습니다. 답장 입력칸이 있는 알림의 버튼 순서도 바로잡았습니다.",
+                "Notification buttons such as Gmail's 'Mark as read' pressed on the PC now run more reliably on the phone, and notifications with a reply box keep their buttons in the right order.",
+            ),
+            (
+                "Android 15 에서 같은 발신자의 두 번째 인증번호 문자가 PC 에 새로 뜨지 않던 문제를 고쳤습니다.",
+                "On Android 15, a second verification-code message from the same sender now pops up on the PC again.",
+            ),
+        ],
+    },
+    Entry {
         version: "0.0.4",
         date: "2026-12-02",
         items: &[
