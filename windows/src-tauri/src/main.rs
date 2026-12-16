@@ -2,6 +2,8 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(any(windows, test))]
+mod pc_keys;
 #[cfg(windows)]
 mod secrets;
 #[cfg(windows)]
