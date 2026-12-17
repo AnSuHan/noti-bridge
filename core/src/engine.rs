@@ -680,14 +680,19 @@ impl Engine {
     /// 보존 기간이 지난 알림과 로그를 정리한다.
     pub fn maintain(&self, now: i64) -> Result<Vec<NodeEvent>> {
         let cutoff = now - self.retention_ms;
-        self.store.transaction(|store| {
+        let events = self.store.transaction(|store| {
             let expired = store.purge_notifications(cutoff)?;
             store.compact_events(cutoff)?;
             Ok(expired
                 .into_iter()
                 .map(|nid| NodeEvent::NotificationRemoved { nid, state: NotificationState::Expired })
                 .collect())
-        })
+        })?;
+        // 지운 행만큼 파일도 줄인다. 실패해도 정리 결과는 그대로 알린다.
+        if let Err(e) = self.store.shrink() {
+            tracing::warn!("저장소 파일 줄이기 실패: {e}");
+        }
+        Ok(events)
     }
 }
 
