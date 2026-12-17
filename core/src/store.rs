@@ -54,6 +54,15 @@ CREATE TABLE IF NOT EXISTS hidden (nid TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS pinned (nid TEXT PRIMARY KEY);
 ";
 
+/// PRAGMA auto_vacuum 값: 0 NONE, 1 FULL, 2 INCREMENTAL.
+const AUTO_VACUUM_INCREMENTAL: i64 = 2;
+/// 체크포인트 뒤 남겨 둘 WAL 파일 최대 크기(바이트).
+const WAL_SIZE_LIMIT: i64 = 4 * 1024 * 1024;
+/// 빈 페이지가 이만큼(4 KiB 페이지면 1 MiB) 쌓였을 때만 파일을 줄인다.
+const SHRINK_MIN_FREE_PAGES: i64 = 256;
+/// 기존 DB 를 바꾸는 VACUUM 은 남은 데이터가 이보다 작을 때만 한다(temp_store 가 메모리라서).
+const VACUUM_MAX_LIVE_BYTES: i64 = 64 * 1024 * 1024;
+
 /// 사용자가 따로 정하지 않아도 본문을 숨기는 은행·인증 앱.
 const SENSITIVE_PREFIXES: &[&str] = &[
     "com.kbstar.",
@@ -130,10 +139,20 @@ impl Store {
     }
 
     fn init(conn: Connection, cipher: StorageCipher) -> Result<Self> {
+        // 지운 행의 공간을 파일에서 돌려받으려면 incremental auto_vacuum 이어야 한다.
+        // 새 DB 는 테이블을 만들기 전에 정해야 하고, 기존 DB 는 아래에서 VACUUM 으로 바꾼다.
+        let fresh: bool = !conn.prepare("SELECT 1 FROM sqlite_master")?.exists([])?;
+        if fresh {
+            conn.pragma_update(None, "auto_vacuum", AUTO_VACUUM_INCREMENTAL)?;
+        }
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         // 기본 페이지 캐시(2 MiB)는 이 앱의 작은 DB 에 비해 크다. 음수는 KiB 단위다.
         conn.pragma_update(None, "cache_size", -512)?;
+        // 체크포인트 뒤 WAL 파일을 이 크기로 줄인다. 기본값(-1)이면 한번 커진 WAL 이 그대로 남는다.
+        conn.pragma_update(None, "journal_size_limit", WAL_SIZE_LIMIT)?;
+        // Android 에는 SQLite 가 쓸 임시 디렉터리가 없어 VACUUM 이 실패할 수 있다.
+        conn.pragma_update(None, "temp_store", "MEMORY")?;
         conn.execute_batch(SCHEMA)?;
         // v0.0.3: 필터에 화면 표시용 이름을 더했다.
         let has_label: bool = conn
@@ -142,8 +161,54 @@ impl Store {
         if !has_label {
             conn.execute_batch("ALTER TABLE filters ADD COLUMN label TEXT NOT NULL DEFAULT ''")?;
         }
-        Ok(Self { conn, cipher })
+        let store = Self { conn, cipher };
+        // v0.0.5 까지의 DB 는 auto_vacuum 이 꺼져 있어, 지운 공간이 파일에 남아 있다. 한 번만 바꾼다.
+        // 실패해도 앱은 계속 쓸 수 있으므로 경고만 남긴다.
+        if let Err(e) = store.enable_incremental_vacuum() {
+            tracing::warn!("저장소 VACUUM 실패: {e}");
+        }
+        if let Err(e) = store.shrink() {
+            tracing::warn!("저장소 정리 실패: {e}");
+        }
+        Ok(store)
     }
+
+    fn pragma_i64(&self, name: &str) -> Result<i64> {
+        Ok(self.conn.query_row(&format!("PRAGMA {name}"), [], |r| r.get(0))?)
+    }
+
+    /// auto_vacuum 을 incremental 로 바꾼다. 기존 DB 는 VACUUM 으로 파일을 새로 쓰며, 이때 빈 페이지가 모두 빠진다.
+    fn enable_incremental_vacuum(&self) -> Result<()> {
+        if self.pragma_i64("auto_vacuum")? == AUTO_VACUUM_INCREMENTAL {
+            return Ok(());
+        }
+        // VACUUM 은 남은 데이터를 메모리에서 다시 쓴다. 남은 데이터가 너무 크면 건너뛴다.
+        let live_pages = self.pragma_i64("page_count")? - self.pragma_i64("freelist_count")?;
+        let live_bytes = live_pages * self.pragma_i64("page_size")?;
+        if live_bytes > VACUUM_MAX_LIVE_BYTES {
+            tracing::warn!(live_bytes, "남은 데이터가 커서 VACUUM 을 건너뜁니다");
+            return Ok(());
+        }
+        self.conn.pragma_update(None, "auto_vacuum", AUTO_VACUUM_INCREMENTAL)?;
+        self.conn.execute_batch("VACUUM")?;
+        Ok(())
+    }
+
+    /// 지운 행이 남긴 빈 페이지를 파일에서 떼어 내고, WAL 파일을 비운다. 트랜잭션 밖에서 불러야 한다.
+    pub fn shrink(&self) -> Result<()> {
+        if self.pragma_i64("auto_vacuum")? == AUTO_VACUUM_INCREMENTAL
+            && self.pragma_i64("freelist_count")? >= SHRINK_MIN_FREE_PAGES
+        {
+            // 남은 행을 끝까지 돌려야 페이지가 실제로 풀린다.
+            let mut stmt = self.conn.prepare("PRAGMA incremental_vacuum")?;
+            let mut rows = stmt.query([])?;
+            while rows.next()?.is_some() {}
+        }
+        // TRUNCATE 는 체크포인트를 끝낸 뒤 WAL 파일 길이를 0 으로 만든다. 결과 행은 (busy, log, checkpointed).
+        self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        Ok(())
+    }
+
 
     /// 클로저 전체를 한 트랜잭션으로 실행한다.
     pub fn transaction<T>(&self, f: impl FnOnce(&Self) -> Result<T>) -> Result<T> {
@@ -536,5 +601,90 @@ impl Store {
             self.conn.execute("DELETE FROM pinned WHERE nid = ?1", [nid])?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cipher() -> StorageCipher {
+        StorageCipher::new(&[7u8; 32])
+    }
+
+    fn file_len(path: &Path) -> u64 {
+        std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
+    }
+
+    fn wal_path(db: &Path) -> std::path::PathBuf {
+        let mut p = db.as_os_str().to_owned();
+        p.push("-wal");
+        p.into()
+    }
+
+    /// 이벤트 로그에 큰 행을 많이 넣는다(약 20 MiB).
+    fn fill_event_log(conn: &Connection) {
+        let blob = vec![0xabu8; 4096];
+        conn.execute_batch("BEGIN").unwrap();
+        for seq in 1..=5000i64 {
+            conn.execute(
+                "INSERT INTO event_log(seq, created_at, target, payload) VALUES (?1, 0, NULL, ?2)",
+                params![seq, blob],
+            )
+            .unwrap();
+        }
+        conn.execute_batch("COMMIT").unwrap();
+    }
+
+    #[test]
+    fn new_database_uses_incremental_vacuum() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("db"), cipher()).unwrap();
+        assert_eq!(store.pragma_i64("auto_vacuum").unwrap(), AUTO_VACUUM_INCREMENTAL);
+    }
+
+    #[test]
+    fn shrink_returns_space_after_rows_are_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        let store = Store::open(&path, cipher()).unwrap();
+        fill_event_log(&store.conn);
+        store.shrink().unwrap();
+        let full = file_len(&path);
+        assert!(full > 15 * 1024 * 1024, "채운 뒤 DB 크기 {full}");
+
+        store.compact_events(1).unwrap();
+        store.shrink().unwrap();
+        let after = file_len(&path);
+        assert!(after < 1024 * 1024, "정리 뒤 DB 크기 {after}");
+        assert_eq!(file_len(&wal_path(&path)), 0);
+    }
+
+    #[test]
+    fn old_database_is_vacuumed_on_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        // v0.0.5 까지처럼 auto_vacuum 없이 만든 DB 에 데이터를 넣었다가 지운다.
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+            conn.execute_batch(SCHEMA).unwrap();
+            fill_event_log(&conn);
+            conn.execute("DELETE FROM event_log", []).unwrap();
+            conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).unwrap();
+            assert_eq!(conn.query_row("PRAGMA auto_vacuum", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        }
+        assert!(file_len(&path) > 15 * 1024 * 1024);
+
+        let store = Store::open(&path, cipher()).unwrap();
+        assert_eq!(store.pragma_i64("auto_vacuum").unwrap(), AUTO_VACUUM_INCREMENTAL);
+        assert!(file_len(&path) < 1024 * 1024, "열고 난 뒤 DB 크기 {}", file_len(&path));
+        assert_eq!(file_len(&wal_path(&path)), 0);
+    }
+
+    #[test]
+    fn in_memory_store_opens_and_shrinks() {
+        let store = Store::open_in_memory(cipher()).unwrap();
+        store.shrink().unwrap();
     }
 }
