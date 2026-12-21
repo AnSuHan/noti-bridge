@@ -19,12 +19,12 @@ val releaseStoreFile = signingValue("NOTIBRIDGE_KEYSTORE", "storeFile")
 
 android {
     namespace = "com.notibridge.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.notibridge.app"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 5
         versionName = "0.0.5"
         ndk {

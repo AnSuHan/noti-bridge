@@ -11,7 +11,9 @@
 | `android` | Android | Google Play (내부 테스트 트랙부터) | 릴리스 키로 서명한 AAB |
 | `android-apk` | Android | GitHub 릴리스 | `noti-bridge-<버전>-android.apk`(릴리스 키 서명) |
 
-GitHub 릴리스는 v0.0.1 부터 써 온 배포 경로라 그대로 두고, 스토어를 더했습니다. 두 GitHub 항목은 같은 `v<버전>` 릴리스를 함께 채웁니다(먼저 도는 쪽이 만들고 본문은 CHANGELOG 의 그 버전 항목).
+GitHub 릴리스는 v0.0.1 부터 써 온 배포 경로라 그대로 두고, 스토어를 더했습니다.
+
+**시크릿만 넣으면 켜집니다.** 워크플로는 실행할 때마다 어떤 시크릿이 들어 있는지 보고, 없는 시크릿이 필요한 곳은 실패하지 않고 건너뜁니다(Actions 실행 화면의 요약에 무엇을 건너뛰었는지 나옵니다). 설정 파일이나 워크플로는 고칠 필요가 없습니다. 단, 스토어 두 곳은 처음 한 번 콘솔에서 등록해야 합니다(아래 4·5장, 스토어 API 가 못 하는 일). 두 GitHub 항목은 같은 `v<버전>` 릴리스를 함께 채웁니다(먼저 도는 쪽이 만들고 본문은 CHANGELOG 의 그 버전 항목).
 
 ## 2. 새 버전 내기 (업데이트)
 
@@ -53,45 +55,46 @@ keytool -genkeypair -v -keystore noti-bridge-upload.jks -keyalg RSA -keysize 204
 스토어 API 는 앱을 만들지 못하고, 첫 AAB 도 Play Console 에서 올려야 합니다(그때 패키지 이름이 정해짐).
 
 1. Play Console 개발자 계정(등록비, 본인 확인).
-2. **targetSdk**: Play 는 2026-08-31 부터 새 앱·업데이트에 Android 16(API 36) 이상을 요구합니다. 지금 `targetSdk = 35` 라 올리기 전에 36 으로 올리고 동작을 확인해야 합니다(별도 작업).
+2. **targetSdk**: Play 는 2026-08-31 부터 새 앱·업데이트에 Android 16(API 36) 이상을 요구해서, `compileSdk`·`targetSdk` 를 36 으로 올려 두었습니다. 폰에서 한 번 동작을 확인하세요.
 3. `ash-update release android` → 업로드 키로 서명한 AAB 를 만들고 Play Console 에서 할 단계를 돌려줍니다. 앱 만들기 → 내부 테스트에 그 AAB 업로드.
 4. 앱 콘텐츠 신고: 개인정보처리방침 URL(`docs/PRIVACY.md`), 데이터 보안, 그리고 이 앱이 쓰는 민감한 권한 신고 — `QUERY_ALL_PACKAGES`(모든 앱 조회), `FOREGROUND_SERVICE_SPECIAL_USE`(특수 용도 포그라운드 서비스), 알림 접근(NotificationListenerService), 배터리 최적화 예외 요청.
 5. 개인 개발자 계정은 프로덕션 전에 비공개 테스트(테스터 12명 이상, 14일 이상).
 6. 서비스 계정: Google Cloud 프로젝트에서 Google Play Android Developer API 를 켜고 서비스 계정 JSON 키를 받아, Play Console > 사용자 및 권한에서 그 이메일을 초대(릴리스 관리 권한).
    - 로컬: `ash-update keys noti-bridge set play <키.json>`
    - CI 시크릿 `NOTI_BRIDGE_PLAY_CREDENTIALS`: 키 파일 내용 전체(`{` 로 시작)
-7. 레포 변수 `NOTI_BRIDGE_PLAY_ENABLED` = `true` 로 CI 의 Play 단계를 켭니다. 기본 트랙은 `internal`, 바꾸려면 ash-update.json 의 `track`.
+7. 시크릿 `NOTI_BRIDGE_PLAY_CREDENTIALS` 가 들어가면 CI 의 Play 단계가 켜집니다. 기본 트랙은 `internal`, 바꾸려면 ash-update.json 의 `track`.
 
 ## 5. 처음 한 번: Windows (Microsoft Store)
 
 스토어 제출 API 는 앱 만들기(이름 예약)와 **첫 제출**(연령 등급 설문 포함)을 할 수 없습니다. 이 두 가지만 Partner Center 에서 하고, 그 뒤 업데이트는 모듈이 합니다. 제출 항목별 문구는 [STORE.md](STORE.md).
 
 1. Partner Center 개발자 등록과 이름 예약(STORE.md 1장).
-2. 제품 관리 > 제품 ID 의 값:
-   - Store ID(9…) → `ash-update link windows --store-id <Store ID>` 후 커밋
-   - 패키지/ID/이름, 패키지/ID/게시자(`CN=…`), 게시자 표시 이름 → 레포 **변수**(비밀 아님) `NOTI_BRIDGE_MSIX_NAME`, `NOTI_BRIDGE_MSIX_PUBLISHER`, `NOTI_BRIDGE_MSIX_PUBLISHER_DISPLAY`. 로컬은 같은 값을 `NOTIBRIDGE_MSIX_*` 환경 변수로.
-3. API 용 Microsoft Entra ID 앱: Partner Center > 계정 설정 > 사용자 관리 > Microsoft Entra 애플리케이션에서 앱을 만들거나 추가하고 **관리자(Manager)** 역할을 줍니다. 테넌트 ID·클라이언트 ID 를 적고 "새 키 추가"로 비밀을 받습니다(그 화면을 벗어나면 다시 볼 수 없음). Partner Center 계정을 Entra ID 디렉터리에 연결하려면 그 디렉터리의 전역 관리자 권한이 필요합니다(없으면 Partner Center 에서 새로 만들 수 있음).
+2. API 용 Microsoft Entra ID 앱: Partner Center > 계정 설정 > 사용자 관리 > Microsoft Entra 애플리케이션에서 앱을 만들거나 추가하고 **관리자(Manager)** 역할을 줍니다. 테넌트 ID·클라이언트 ID 를 적고 "새 키 추가"로 비밀을 받습니다(그 화면을 벗어나면 다시 볼 수 없음). Partner Center 계정을 Entra ID 디렉터리에 연결하려면 그 디렉터리의 전역 관리자 권한이 필요합니다(없으면 Partner Center 에서 새로 만들 수 있음).
+3. 키 JSON 하나에 API 키와 제품 관리 > 제품 ID 의 값을 함께 넣습니다(Store ID 는 9 로 시작하는 12자).
    ```json
-   { "tenantId": "…", "clientId": "…", "clientSecret": "…" }
+   {
+     "tenantId": "…", "clientId": "…", "clientSecret": "…",
+     "storeId": "9…",
+     "packageIdentityName": "<패키지/ID/이름>",
+     "publisher": "CN=<패키지/ID/게시자>",
+     "publisherDisplayName": "<게시자 표시 이름>"
+   }
    ```
-   - 로컬: `ash-update keys noti-bridge set msstore <키.json>`
-   - CI 시크릿 `NOTI_BRIDGE_MSSTORE_CREDENTIALS`: 위 JSON 전체. 비밀에는 만료일이 있으니 갱신일을 적어 두세요.
+   - CI 시크릿 `NOTI_BRIDGE_MSSTORE_CREDENTIALS`: 위 JSON 전체. CI 는 뒤의 세 값으로 MSIX 를 빌드하고, 모듈은 `storeId` 로 제출합니다. 비밀에는 만료일이 있으니 갱신일을 적어 두세요.
+   - 로컬: `ash-update keys noti-bridge set msstore <키.json>`. 로컬 빌드는 뒤의 세 값을 `NOTIBRIDGE_MSIX_NAME`, `NOTIBRIDGE_MSIX_PUBLISHER`, `NOTIBRIDGE_MSIX_PUBLISHER_DISPLAY` 환경 변수로 줍니다.
 4. Windows PC 에서 `ash-update release windows` → 제품 ID 값으로 MSIX 를 빌드하고(패키지 이름이 스토어와 다르면 경고) Partner Center 첫 제출 단계를 돌려줍니다. 그 MSIX 로 첫 제출을 마칩니다.
-5. 첫 제출이 인증·공개되면 레포 변수 `NOTI_BRIDGE_MSSTORE_ENABLED` = `true`. 이후 업데이트는 CI 가 새 제출을 만들어 패키지를 바꾸고 제출합니다.
+5. 첫 제출이 인증·공개되면 그다음 버전부터 CI 가 새 제출을 만들어 패키지를 바꾸고 제출합니다. 공개 전에 시크릿을 넣어 두면 그 단계는 "첫 제출은 Partner Center 에서" 오류로 멈춥니다. GitHub 릴리스는 스토어 단계보다 먼저 올라가므로 영향이 없습니다.
    - 모듈이 만든 제출을 Partner Center 에서 고치면 API 로 더는 다룰 수 없습니다. 진행 중인 제출을 지우려면 `ash-update cancel windows`.
 
-## 6. 키·시크릿·변수 한눈에
+## 6. 시크릿 한눈에 (Settings > Secrets and variables > Actions > Secrets)
 
-| 이름 | 종류 | 언제 필요 | 값 |
-|---|---|---|---|
-| `ASH_UPDATE_MODULE_TOKEN` | 시크릿 | 항상 | 배포 모듈 읽기 토큰 |
-| `NOTI_BRIDGE_UPLOAD_KEYSTORE` | 시크릿 | Android(APK·Play) | 업로드 키 jks 의 base64 |
-| `NOTI_BRIDGE_UPLOAD_KEYSTORE_PASSWORD`, `NOTI_BRIDGE_UPLOAD_KEY_ALIAS`, `NOTI_BRIDGE_UPLOAD_KEY_PASSWORD` | 시크릿 | Android | 키 저장소 비밀번호, 별칭, 키 비밀번호 |
-| `NOTI_BRIDGE_PLAY_CREDENTIALS` | 시크릿 | Play | 서비스 계정 키 JSON |
-| `NOTI_BRIDGE_PLAY_ENABLED` | 변수 | Play | `true` |
-| `NOTI_BRIDGE_MSSTORE_CREDENTIALS` | 시크릿 | Microsoft Store | `{tenantId, clientId, clientSecret}` |
-| `NOTI_BRIDGE_MSSTORE_ENABLED` | 변수 | Microsoft Store | `true` |
-| `NOTI_BRIDGE_MSIX_NAME`, `NOTI_BRIDGE_MSIX_PUBLISHER`, `NOTI_BRIDGE_MSIX_PUBLISHER_DISPLAY` | 변수 | Microsoft Store | Partner Center 제품 ID 값 |
-| `NOTIBRIDGE_GOOGLE_CLIENT_SECRET` | 시크릿(선택) | Windows 빌드 | PC Google 로그인 버튼용 데스크톱 클라이언트 비밀 |
+| 이름 | 없으면 | 값 |
+|---|---|---|
+| `ASH_UPDATE_MODULE_TOKEN` | 모든 배포를 건너뜀 | 배포 모듈 읽기 토큰 |
+| `NOTI_BRIDGE_UPLOAD_KEYSTORE` | Android(Play·APK)를 건너뜀 | 업로드 키 jks 의 base64 |
+| `NOTI_BRIDGE_UPLOAD_KEYSTORE_PASSWORD`, `NOTI_BRIDGE_UPLOAD_KEY_ALIAS`, `NOTI_BRIDGE_UPLOAD_KEY_PASSWORD` | 키 저장소가 있는데 이게 없으면 Android 작업이 멈추고 무엇이 빠졌는지 알려 줌 | 키 저장소 비밀번호, 별칭, 키 비밀번호 |
+| `NOTI_BRIDGE_PLAY_CREDENTIALS` | Google Play 를 건너뜀 | 서비스 계정 키 JSON |
+| `NOTI_BRIDGE_MSSTORE_CREDENTIALS` | Microsoft Store 를 건너뜀 | 5장 3번의 JSON |
+| `NOTIBRIDGE_GOOGLE_CLIENT_SECRET` (선택) | PC 의 Google 로그인 버튼만 숨겨짐 | 데스크톱 OAuth 클라이언트 비밀 |
 
-GitHub 릴리스는 워크플로의 기본 `GITHUB_TOKEN`(contents: write)을 쓰므로 따로 넣을 것이 없습니다.
+GitHub 릴리스(APK·exe)는 워크플로의 기본 `GITHUB_TOKEN` 을 쓰므로 따로 넣을 것이 없습니다. 레포 변수(Variables)도 필요 없습니다.
