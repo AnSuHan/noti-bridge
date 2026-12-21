@@ -76,7 +76,7 @@ cargo test -p noti-bridge-core --test cloud_emulator -- --ignored
 
 ## 빌드
 
-Rust 1.91 이상이 필요합니다.
+Rust 1.91 이상이 필요합니다. 스토어·GitHub 릴리스 배포(새 버전 내기, 첫 등록, 키와 시크릿)는 [docs/RELEASE.md](docs/RELEASE.md) 에 있습니다.
 
 ```bash
 cargo test -p noti-bridge-core                                  # 코어 테스트
@@ -92,6 +92,8 @@ Android (Android SDK, NDK, `cargo install cargo-ndk`, `rustup target add aarch64
 bash scripts/build-android-core.sh
 cd android && ./gradlew assembleDebug
 ```
+
+릴리스 빌드(`assembleRelease`·`bundleRelease`)는 업로드 키로 서명합니다. `android/keystore.properties`(git 제외)나 `NOTIBRIDGE_KEYSTORE` 등의 환경 변수로 키를 넘기며, 없으면 서명 없이 나옵니다([docs/RELEASE.md](docs/RELEASE.md)).
 
 Windows (Node.js, Windows SDK):
 
