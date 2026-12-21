@@ -29,8 +29,7 @@ ash-update bump windows --note "고친 내용"     # Cargo.toml · tauri.conf.js
 
 ## 3. 처음 한 번: 공통
 
-1. **Actions 켜기**: 이 레포는 지금까지 Actions 실행 기록이 한 번도 없습니다. Settings > Actions > General 에서 Actions 가 허용돼 있는지 확인하세요.
-2. **`ASH_UPDATE_MODULE_TOKEN`** 시크릿: 배포 모듈 레포를 읽기만 하는 토큰. Tabinet(chrome-extension)에 넣은 것과 같은 fine-grained PAT 값을 쓰면 됩니다.
+1. **`ASH_UPDATE_MODULE_TOKEN`** 시크릿: 배포 모듈 레포를 읽기만 하는 토큰. Tabinet(chrome-extension)에 넣은 것과 같은 fine-grained PAT 값을 쓰면 됩니다.
 
 ## 4. 처음 한 번: Android
 
