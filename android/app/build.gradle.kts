@@ -1,21 +1,52 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// 릴리스 서명(업로드 키). 환경 변수가 먼저, 없으면 android/keystore.properties(git 제외).
+//   storeFile=<.jks 경로>  storePassword=…  keyAlias=…  keyPassword=…
+// 둘 다 없으면 릴리스 빌드는 서명 없이 나온다(Play 업로드·설치 불가). 디버그 빌드는 그대로.
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun signingValue(env: String, key: String): String? =
+    System.getenv(env)?.takeIf { it.isNotBlank() } ?: keystoreProps.getProperty(key)?.takeIf { it.isNotBlank() }
+val releaseStoreFile = signingValue("NOTIBRIDGE_KEYSTORE", "storeFile")
+
 android {
     namespace = "com.notibridge.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.notibridge.app"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 5
         versionName = "0.0.5"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+    }
+
+    signingConfigs {
+        if (releaseStoreFile != null) {
+            create("release") {
+                storeFile = rootProject.file(releaseStoreFile!!)
+                storePassword = signingValue("NOTIBRIDGE_KEYSTORE_PASSWORD", "storePassword")
+                keyAlias = signingValue("NOTIBRIDGE_KEY_ALIAS", "keyAlias")
+                keyPassword = signingValue("NOTIBRIDGE_KEY_PASSWORD", "keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            if (releaseStoreFile != null) signingConfig = signingConfigs.getByName("release")
         }
     }
 

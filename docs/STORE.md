@@ -1,7 +1,7 @@
 # Microsoft Store 제출 안내 (Windows)
 
 Windows 앱은 Microsoft Store 로 배포합니다. 스토어로 설치해야 패키지 ID 가 생겨 **PC 알림 읽기**(PC 알림을 폰과 앱 목록으로 보내기)와 로그인 시 자동 시작이 동작합니다.
-이 문서는 Partner Center 에 처음 제출할 때 필요한 값, 문구, 순서를 정리합니다.
+이 문서는 Partner Center 에 처음 제출할 때 필요한 값, 문구, 순서를 정리합니다. 첫 제출 뒤의 업데이트는 배포 모듈이 제출 API 로 합니다([RELEASE.md](RELEASE.md) 5장).
 
 ## 1. 계정에서 직접 해야 하는 일
 

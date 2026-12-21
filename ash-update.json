@@ -1,0 +1,48 @@
+{
+  "apps": {
+    "windows": {
+      "platform": "windows",
+      "credentials": "noti-bridge",
+      "versionFile": "Cargo.toml",
+      "alsoUpdate": ["windows/src-tauri/tauri.conf.json", "android/app/build.gradle.kts"],
+      "build": "pwsh -NoProfile -File scripts/build-windows.ps1",
+      "package": "target/noti-bridge.msix",
+      "changelog": "CHANGELOG.md",
+      "changelogTitle": "v{version} ({date})"
+    },
+    "windows-exe": {
+      "platform": "github",
+      "credentials": "noti-bridge",
+      "repo": "AnSuHan/noti-bridge",
+      "versionFile": "Cargo.toml",
+      "tag": "v{version}",
+      "title": "noti-bridge v{version}",
+      "build": "pwsh -NoProfile -File scripts/build-windows.ps1",
+      "assets": [{ "file": "target/release/noti-bridge.exe", "name": "noti-bridge-{version}-windows-x64.exe" }],
+      "changelog": "CHANGELOG.md",
+      "notesFooter": "### 다운로드\n- `noti-bridge-{version}-windows-x64.exe` — Windows 10 이상 x64 단일 실행 파일. 서명이 없어 SmartScreen 경고가 뜰 수 있습니다(\"추가 정보 → 실행\"). WebView2 런타임 필요. 이 exe 는 PC 알림 읽기(PC → 폰)와 자동 시작이 꺼져 있습니다. 전체 기능은 Microsoft Store 판에서 됩니다.\n- `noti-bridge-{version}-android.apk` — Android 8 이상(arm64, x86_64). 릴리스 키로 서명했습니다."
+    },
+    "android": {
+      "platform": "android",
+      "credentials": "noti-bridge",
+      "packageName": "com.notibridge.app",
+      "versionFile": "android/app/build.gradle.kts",
+      "build": "bash scripts/build-android-core.sh && cd android && ./gradlew bundleRelease",
+      "aab": "android/app/build/outputs/bundle/release/app-release.aab",
+      "track": "internal",
+      "changelog": "CHANGELOG.md"
+    },
+    "android-apk": {
+      "platform": "github",
+      "credentials": "noti-bridge",
+      "repo": "AnSuHan/noti-bridge",
+      "versionFile": "Cargo.toml",
+      "tag": "v{version}",
+      "title": "noti-bridge v{version}",
+      "build": "bash scripts/build-android-core.sh && cd android && ./gradlew assembleRelease",
+      "assets": [{ "file": "android/app/build/outputs/apk/release/app-release.apk", "name": "noti-bridge-{version}-android.apk" }],
+      "changelog": "CHANGELOG.md",
+      "notesFooter": "### 다운로드\n- `noti-bridge-{version}-windows-x64.exe` — Windows 10 이상 x64 단일 실행 파일. 서명이 없어 SmartScreen 경고가 뜰 수 있습니다(\"추가 정보 → 실행\"). WebView2 런타임 필요. 이 exe 는 PC 알림 읽기(PC → 폰)와 자동 시작이 꺼져 있습니다. 전체 기능은 Microsoft Store 판에서 됩니다.\n- `noti-bridge-{version}-android.apk` — Android 8 이상(arm64, x86_64). 릴리스 키로 서명했습니다."
+    }
+  }
+}
