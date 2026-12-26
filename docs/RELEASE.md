@@ -49,6 +49,8 @@ keytool -genkeypair -v -keystore noti-bridge-upload.jks -keyalg RSA -keysize 204
 주의할 점:
 - v0.0.4 까지의 APK 는 개발 PC 의 디버그 키로 서명돼 있어, 릴리스 키로 서명한 첫 APK 는 **그 위에 업데이트되지 않습니다**. 한 번 지우고 다시 설치해야 하고, 앱 데이터(기기 키·페어링)도 함께 지워져 다시 페어링해야 합니다. 그 버전 릴리스 본문에 적어 두세요.
 - Play 는 Play 앱 서명을 쓰므로 Play 로 설치한 앱은 Google 의 키로 서명됩니다. GitHub APK 와 Play 앱은 서로 위에 업데이트되지 않습니다(설치 경로를 바꾸려면 지우고 다시 설치).
+- **Google 로그인(Android)은 서명 키 지문에 묶여 있습니다.** Firebase 프로젝트 `noti-bridge-app` 에는 지금 개발 PC 의 디버그 키 SHA-1 만 등록돼 있어, 릴리스 키로 서명한 APK 에서는 Google 로그인이 실패합니다(이메일 로그인과 페어링·알림 동기화는 영향 없음). 첫 릴리스 APK 를 내기 전에 Firebase 콘솔 > 프로젝트 설정 > 내 앱 > Android 앱 `com.notibridge.app` > 디지털 지문 추가로 업로드 키의 SHA-1(과 SHA-256)을 넣으세요. 지문은 `keytool -list -v -keystore noti-bridge-upload.jks -alias upload` 로 봅니다. Play 로 배포하면 Play Console > 앱 무결성 > 앱 서명의 **앱 서명 키** SHA-1 도 같은 곳에 추가합니다(Play 설치본은 그 키로 서명됨).
+- 스토어 밖에서 받은 APK 는 Android 13 부터 알림 접근 스위치가 "제한된 설정"으로 잠깁니다. 앱 시작 화면 1단계에 푸는 방법(앱 정보 > ⋮ > 제한된 설정 허용)과 앱 정보 버튼이 나옵니다. 릴리스 본문에도 한 줄 적어 두면 좋습니다.
 
 ### Google Play 첫 등록
 
@@ -83,7 +85,8 @@ keytool -genkeypair -v -keystore noti-bridge-upload.jks -keyalg RSA -keysize 204
    - CI 시크릿 `NOTI_BRIDGE_MSSTORE_CREDENTIALS`: 위 JSON 전체. CI 는 뒤의 세 값으로 MSIX 를 빌드하고, 모듈은 `storeId` 로 제출합니다. 비밀에는 만료일이 있으니 갱신일을 적어 두세요.
    - 로컬: `ash-update keys noti-bridge set msstore <키.json>`. 로컬 빌드는 뒤의 세 값을 `NOTIBRIDGE_MSIX_NAME`, `NOTIBRIDGE_MSIX_PUBLISHER`, `NOTIBRIDGE_MSIX_PUBLISHER_DISPLAY` 환경 변수로 줍니다.
 4. Windows PC 에서 `ash-update release windows` → 제품 ID 값으로 MSIX 를 빌드하고(패키지 이름이 스토어와 다르면 경고) Partner Center 첫 제출 단계를 돌려줍니다. 그 MSIX 로 첫 제출을 마칩니다.
-5. 첫 제출이 인증·공개되면 그다음 버전부터 CI 가 새 제출을 만들어 패키지를 바꾸고 제출합니다. 공개 전에 시크릿을 넣어 두면 그 단계는 "첫 제출은 Partner Center 에서" 오류로 멈춥니다. GitHub 릴리스는 스토어 단계보다 먼저 올라가므로 영향이 없습니다.
+5. 같은 PC 에서 GitHub 릴리스 exe 를 쓰던 사람은 스토어판을 설치하기 전에 exe 를 트레이에서 종료하고 지우도록 안내하세요. 두 판은 같은 앱 ID(`com.notibridge.desktop`)라 하나만 실행되므로, exe 가 켜져 있으면 스토어판을 열어도 exe 창이 앞으로 와서 PC 알림 읽기가 계속 꺼진 것처럼 보입니다.
+6. 첫 제출이 인증·공개되면 그다음 버전부터 CI 가 새 제출을 만들어 패키지를 바꾸고 제출합니다. 공개 전에 시크릿을 넣어 두면 그 단계는 "첫 제출은 Partner Center 에서" 오류로 멈춥니다. GitHub 릴리스는 스토어 단계보다 먼저 올라가므로 영향이 없습니다.
    - 모듈이 만든 제출을 Partner Center 에서 고치면 API 로 더는 다룰 수 없습니다. 진행 중인 제출을 지우려면 `ash-update cancel windows`.
 
 ## 6. 시크릿 한눈에 (Settings > Secrets and variables > Actions > Secrets)

@@ -17,6 +17,8 @@
     <string name="onboarding_title">Get started</string>
     <string name="onboarding_listener">Step 1: noti-bridge reads your phone\'s notifications (app name, title, text and buttons) and sends them only to the PC you paired, end-to-end encrypted. Notification content never goes to the developer or any server (only if you agree to statistics in the Stats tab, the app and time of each notification are saved to your account), and banking and authenticator apps have their text hidden by default. Allow notification access to continue.</string>
     <string name="onboarding_listener_button">Allow notification access</string>
+    <string name="onboarding_restricted">If the switch is greyed out with a \"Restricted setting\" message (Android 13 and later, for apps installed from an APK file): open App info, tap ⋮ at the top right, choose \"Allow restricted settings\", then come back and turn on notification access.</string>
+    <string name="onboarding_restricted_button">Open app info</string>
     <string name="onboarding_battery">Step 2: noti-bridge has no server, so it keeps a direct connection to your PC. Exclude it from battery optimization so the connection stays up while the phone sleeps. You can skip this; notifications may then arrive late.</string>
     <string name="onboarding_battery_later">Later</string>
     <string name="privacy_policy">Privacy policy</string>

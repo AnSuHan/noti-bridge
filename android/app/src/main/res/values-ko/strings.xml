@@ -16,6 +16,8 @@
     <string name="onboarding_title">시작하기</string>
     <string name="onboarding_listener">1단계: noti-bridge 는 폰의 알림(앱 이름, 제목, 본문, 버튼)을 읽어 직접 페어링한 PC 에만 종단 간 암호화로 보냅니다. 알림 내용은 개발자나 다른 서버에 보내지 않고(통계 탭에서 동의해 켠 경우에만 알림의 앱과 시각을 내 계정에 저장), 은행·인증 앱은 기본으로 본문을 숨깁니다. 계속하려면 알림 접근을 허용해 주세요.</string>
     <string name="onboarding_listener_button">알림 접근 허용</string>
+    <string name="onboarding_restricted">스위치가 회색으로 잠기고 \"제한된 설정\" 안내가 뜨면(Android 13 이상, APK 파일로 설치한 경우): 앱 정보를 열고 오른쪽 위 ⋮ 에서 \"제한된 설정 허용\"을 누른 뒤, 돌아와 알림 접근을 다시 켜 주세요.</string>
+    <string name="onboarding_restricted_button">앱 정보 열기</string>
     <string name="onboarding_battery">2단계: noti-bridge 는 서버 없이 PC 와 직접 연결합니다. 폰이 잠든 동안에도 연결이 끊기지 않도록 배터리 최적화에서 제외해 주세요. 건너뛰어도 쓸 수 있지만 알림이 늦게 올 수 있습니다.</string>
     <string name="onboarding_battery_later">나중에</string>
     <string name="privacy_policy">개인정보 처리방침</string>
