@@ -172,7 +172,11 @@ private fun Root(onLanguage: (String) -> Unit) {
     val listenerOn = remember(revision) {
         NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
     }
-    val batteryOk = remember(revision) { power.isIgnoringBatteryOptimizations(context.packageName) }
+    // 배터리 최적화 제외는 권장일 뿐이라 "나중에"로 건너뛸 수 있다. 건너뛴 기록은 설정에 남긴다.
+    val batteryOk = remember(revision) {
+        power.isIgnoringBatteryOptimizations(context.packageName) ||
+            app.settings.getBoolean(KEY_BATTERY_SKIPPED, false)
+    }
     val postNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         app.notifyChanged()
     }
@@ -191,6 +195,10 @@ private fun Root(onLanguage: (String) -> Unit) {
                     Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
                         .setData(Uri.parse("package:${context.packageName}")),
                 )
+            },
+            onBatteryLater = {
+                app.settings.edit().putBoolean(KEY_BATTERY_SKIPPED, true).apply()
+                app.notifyChanged()
             },
         )
         return
@@ -226,7 +234,8 @@ private fun Root(onLanguage: (String) -> Unit) {
 }
 
 @Composable
-private fun Onboarding(listenerOn: Boolean, onListener: () -> Unit, onBattery: () -> Unit) {
+private fun Onboarding(listenerOn: Boolean, onListener: () -> Unit, onBattery: () -> Unit, onBatteryLater: () -> Unit) {
+    val context = LocalContext.current
     Scaffold { padding ->
         Column(
             Modifier.padding(padding).padding(24.dp).fillMaxSize(),
@@ -236,9 +245,13 @@ private fun Onboarding(listenerOn: Boolean, onListener: () -> Unit, onBattery: (
             if (!listenerOn) {
                 Text(stringResource(R.string.onboarding_listener))
                 Button(onClick = onListener) { Text(stringResource(R.string.onboarding_listener_button)) }
+                TextButton(onClick = { openPrivacyPolicy(context) }) { Text(stringResource(R.string.privacy_policy)) }
             } else {
                 Text(stringResource(R.string.onboarding_battery))
-                Button(onClick = onBattery) { Text(stringResource(R.string.onboarding_battery_button)) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onBattery) { Text(stringResource(R.string.onboarding_battery_button)) }
+                    TextButton(onClick = onBatteryLater) { Text(stringResource(R.string.onboarding_battery_later)) }
+                }
             }
         }
     }
@@ -765,6 +778,7 @@ private fun AccountSection(status: CloudStatus, run: (() -> Unit) -> Unit) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         HorizontalDivider()
         SectionTitle(stringResource(R.string.account))
@@ -787,6 +801,24 @@ private fun AccountSection(status: CloudStatus, run: (() -> Unit) -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { run { app.node().cloudSync() } }) { Text(stringResource(R.string.sync_now)) }
                     OutlinedButton(onClick = { run { app.node().cloudSignOut() } }) { Text(stringResource(R.string.sign_out)) }
+                }
+                TextButton(onClick = { confirmDelete = true }) {
+                    Text(stringResource(R.string.delete_account), color = MaterialTheme.colorScheme.error)
+                }
+                if (confirmDelete) {
+                    // 계정 삭제는 되돌릴 수 없어 한 번 더 묻는다. 데이터 삭제 → 계정 삭제 순서는 코어가 한다.
+                    AlertDialog(
+                        onDismissRequest = { confirmDelete = false },
+                        title = { Text(stringResource(R.string.delete_account_title)) },
+                        text = { Text(stringResource(R.string.delete_account_message)) },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                confirmDelete = false
+                                run { app.node().cloudDeleteAccount() }
+                            }) { Text(stringResource(R.string.delete_account_confirm), color = MaterialTheme.colorScheme.error) }
+                        },
+                        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
+                    )
                 }
             }
             // 개발용: Firebase 프로젝트 값. 배포 빌드는 빌드 때 넣으므로 일반 사용자는 볼 일이 없다.
@@ -872,6 +904,7 @@ private fun AboutTab() {
         item {
             Text("noti-bridge", style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(R.string.version, version))
+            TextButton(onClick = { openPrivacyPolicy(context) }) { Text(stringResource(R.string.privacy_policy)) }
             SectionTitle(stringResource(R.string.release_notes))
         }
         items(notes, key = { it.version }) { note ->
@@ -883,6 +916,18 @@ private fun AboutTab() {
             }
         }
     }
+}
+
+private const val KEY_BATTERY_SKIPPED = "battery_prompt_skipped"
+
+/** 개인정보 처리방침(ansuhan.github.io)을 브라우저로 연다. 앱 언어가 한국어면 한국어 판. */
+private fun openPrivacyPolicy(context: Context) {
+    val url = if (Locales.effective(context) == "ko") {
+        "https://ansuhan.github.io/noti-bridge/privacy/ko/"
+    } else {
+        "https://ansuhan.github.io/noti-bridge/privacy/"
+    }
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 }
 
 private data class PendingCode(val name: String, val code: String)

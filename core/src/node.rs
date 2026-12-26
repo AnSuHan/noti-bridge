@@ -594,6 +594,21 @@ impl Node {
         Ok(())
     }
 
+    /// 계정 삭제. 계정에 저장된 기기 목록·필터를 지운 뒤 Firebase 계정을 지우고 로그아웃한다.
+    /// 이 기기의 알림·페어링·필터는 그대로 둔다(계정과 무관한 기기 데이터).
+    /// 로그인한 지 오래돼 Firebase 가 다시 로그인을 요구하면 데이터만 지운 채 오류를 돌려준다.
+    pub async fn cloud_delete_account(&self) -> Result<()> {
+        let _guard = self.inner.cloud_lock.lock().await;
+        let (config, session) = self.cloud_ready().await?;
+        self.inner.cloud.delete_account_data(&config, &session).await?;
+        self.inner.cloud.delete_account(&config, &session).await?;
+        *self.inner.session.lock().unwrap() = None;
+        self.save_session(None)?;
+        self.inner.engine.lock().unwrap().store.delete_meta(META_CLOUD_LAST_SYNC)?;
+        self.inner.emit(NodeEvent::CloudChanged);
+        Ok(())
+    }
+
     /// 로그인돼 있으면 백그라운드로 동기화한다. 실패는 다음 동기화 때 다시 한다.
     fn spawn_cloud_sync(&self) {
         if self.inner.session.lock().unwrap().is_none() {

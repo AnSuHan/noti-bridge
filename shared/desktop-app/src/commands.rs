@@ -509,6 +509,12 @@ pub async fn cloud_sign_out(bridge: BridgeState<'_>) -> Result<(), String> {
     node(&bridge)?.cloud_sign_out().await.map_err(err)
 }
 
+/// 계정과 계정에 저장된 기기 목록·필터를 지운다. 확인은 UI 에서 받는다.
+#[tauri::command]
+pub async fn cloud_delete_account(bridge: BridgeState<'_>) -> Result<(), String> {
+    node(&bridge)?.cloud_delete_account().await.map_err(err)
+}
+
 #[tauri::command]
 pub async fn cloud_sync(bridge: BridgeState<'_>) -> Result<(), String> {
     node(&bridge)?.cloud_sync().await.map_err(err)

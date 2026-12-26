@@ -112,3 +112,33 @@ async fn google_sign_in_with_id_token_and_password_reset() {
     pc.cloud_send_password_reset(&user).await.unwrap();
     pc.stop().await;
 }
+
+/// 계정 삭제: 계정의 기기 목록·필터가 지워지고, 같은 비밀번호로 더는 로그인할 수 없다.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "Firebase 에뮬레이터가 필요하다"]
+async fn delete_account_removes_data_and_login() {
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis();
+    let email = format!("del{stamp}@example.com");
+    let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let pc = node(&d1, "PC").await;
+    let phone = node(&d2, "Phone").await;
+    pc.add_filter(FilterKind::Keyword, "광고", "").unwrap();
+    pc.cloud_sign_in(&email, "secret123", true).await.unwrap();
+    phone.cloud_sign_in(&email, "secret123", false).await.unwrap();
+    assert_eq!(phone.cloud_devices().await.unwrap().len(), 2);
+
+    phone.cloud_delete_account().await.unwrap();
+    assert!(!phone.cloud_status().signed_in);
+    // 이 기기의 필터는 계정과 무관하게 남는다.
+    assert_eq!(phone.filters().unwrap().len(), 1);
+    // 계정이 없어졌으므로 다시 로그인할 수 없고, 같은 이메일로 새로 가입하면 빈 계정이다.
+    assert!(phone.cloud_sign_in(&email, "secret123", false).await.is_err());
+    let fresh = tempfile::tempdir().unwrap();
+    let other = node(&fresh, "New").await;
+    other.cloud_sign_in(&email, "secret123", true).await.unwrap();
+    assert_eq!(other.cloud_devices().await.unwrap().len(), 1);
+    assert!(other.filters().unwrap().is_empty());
+    pc.stop().await;
+    phone.stop().await;
+    other.stop().await;
+}
