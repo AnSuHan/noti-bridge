@@ -207,6 +207,9 @@ pub fn run(platform: impl DesktopPlatform, context: tauri::Context, plugins: imp
             commands::cloud_delete_account,
             commands::cloud_sync,
             commands::cloud_devices,
+            commands::cloud_set_stats_enabled,
+            commands::cloud_stats,
+            commands::cloud_delete_stats,
         ])
         .setup(move |app| {
             let dir = app.path().app_data_dir()?;

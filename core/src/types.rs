@@ -221,9 +221,67 @@ pub struct CloudStatus {
     /// 소셜 로그인에 필요한 OAuth 클라이언트 값이 있어 버튼을 보여 줄 수 있는지.
     pub google_available: bool,
     pub github_available: bool,
+    /// 이 계정에서 알림 통계를 모으는지(계정 설정, 기기끼리 맞춘다).
+    pub stats_enabled: bool,
 }
 
-/// 같은 계정에 로그인한 기기. 알림 내용은 계정에 올리지 않는다.
+/// 알림 통계(보는 기기의 시간대 기준). 알림 제목·본문은 들어 있지 않다.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct StatsSummary {
+    /// 보여 주는 기간(일). 오늘까지.
+    pub days: u32,
+    pub posted: u64,
+    /// 사용자나 앱이 지운 알림 수.
+    pub removed: u64,
+    /// 시간이 지나 사라진 알림 수.
+    pub expired: u64,
+    /// 날짜별 게시 수. 오래된 날부터.
+    pub per_day: Vec<DayStat>,
+    /// 0~23시별 게시 수(24개).
+    pub per_hour: Vec<u64>,
+    /// 게시 수가 많은 앱부터.
+    pub apps: Vec<AppStat>,
+    /// 알림을 캡처한 기기별 게시 수.
+    pub devices: Vec<DeviceStat>,
+    /// 이 기기에 모아 두고 아직 계정에 올리지 못한 사건 수.
+    pub pending: u64,
+    pub generated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct DayStat {
+    /// "YYYY-MM-DD"
+    pub date: String,
+    pub posted: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct AppStat {
+    pub app_id: String,
+    pub app_pkg: String,
+    /// 앱 이름. 모르면 빈 값(화면은 패키지를 보여 준다).
+    pub app_name: String,
+    pub posted: u64,
+    pub removed: u64,
+    pub expired: u64,
+    /// 알림이 가장 많이 온 시각(0~23).
+    pub peak_hour: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct DeviceStat {
+    pub device_id: String,
+    /// 계정 기기 목록에서 찾은 이름. 로그아웃한 기기면 빈 값.
+    pub name: String,
+    pub platform: String,
+    pub posted: u64,
+}
+
+/// 같은 계정에 로그인한 기기.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct CloudDevice {

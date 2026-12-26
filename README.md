@@ -40,7 +40,8 @@ Windows·macOS 앱은 창을 닫아도 트레이에 남아 알림을 받습니�
 - **필터**: 앱(이름 또는 앱 ID)·키워드(제목·본문)·"내용 숨겨진 알림"으로 거릅니다. 걸린 알림은 표시되지 않고, 원본 기기는 다른 기기로 보내지 않습니다. 필터와 앱 규칙은 연결된 기기끼리, 그리고 계정으로 동기화됩니다.
 - **내용 숨겨짐 안내**: 본문이 숨겨진 이유(앱 규칙 / OS 가림)를 보여 줍니다. 앱 규칙 때문이면 "내용 표시"로 폰의 규칙까지 바로 풉니다. Android 15 이상의 OS 가림은 PC 에서 `adb shell appops set com.notibridge.app RECEIVE_SENSITIVE_NOTIFICATIONS allow` 를 한 번 실행하면 풀립니다.
 - **쌓인 알림은 조용히**: 앱을 새로 켜거나 다시 연결되면 끊겨 있던 동안의 알림은 팝업 없이 목록과 알림 센터에만 들어갑니다.
-- **계정(선택)**: 설정 > 계정에서 Google 버튼 한 번, 또는 이메일 가입으로 로그인하면 같은 계정의 기기 목록과 필터가 동기화됩니다. 알림 내용은 계정에 올리지 않습니다. 공식 Firebase 프로젝트(`noti-bridge-app`)가 앱에 들어 있어 사용자는 아무 값도 넣지 않습니다.
+- **계정(선택)**: 설정 > 계정에서 Google 버튼 한 번, 또는 이메일 가입으로 로그인하면 같은 계정의 기기 목록과 필터가 동기화됩니다. 알림 제목·본문은 계정에 올리지 않습니다.
+- **알림 통계(선택, 동의 필요)**: 통계 탭에서 Firebase 저장에 동의하고 켜면, 알림을 읽는 기기(Android, 스토어판 Windows)가 알림마다 앱·받은 시각·지워진 시각과 방식·기기만 계정에 올립니다. 최근 7·30·90일의 날짜별·시간대별·앱별·기기별 통계를 PC 와 폰에서 봅니다. 동의 전에는 통계 화면이 열리지 않고 아무것도 모으지 않으며, 끄기·저장된 통계 지우기가 있고 계정 삭제 때 함께 지워집니다. 공식 Firebase 프로젝트(`noti-bridge-app`)가 앱에 들어 있어 사용자는 아무 값도 넣지 않습니다.
 - **한국어·영어**: 기본은 시스템 언어, 설정에서 바꿀 수 있습니다. "정보" 탭에서 버전과 변경 사항을 봅니다.
 
 ## Firebase 계정 설정
@@ -52,6 +53,18 @@ Firebase 웹 API 키는 앱에 들어가는 값이라 비밀이 아니며, 데�
 
 1. Firebase 콘솔에서 프로젝트를 만들고 Authentication > 이메일/비밀번호 로그인을 켭니다.
 2. Firestore 데이터베이스를 만들고 [firebase/firestore.rules](firebase/firestore.rules) 를 보안 규칙으로 배포합니다(`cd firebase && npx firebase-tools deploy --only firestore:rules --project <프로젝트 ID>`). 사용자는 자기 `users/{uid}` 아래만 읽고 씁니다.
+
+Firestore 저장 구조(계정별, 그 안에서 앱별로 정규화. 자세한 필드는 `core/src/stats.rs`):
+
+| 경로 | 내용 |
+|---|---|
+| `users/{uid}/devices/{deviceId}` | 기기 이름·플랫폼·버전 |
+| `users/{uid}/settings/filters`, `settings/stats` | 필터 목록, 통계 동의(켜짐)와 바꾼 시각 |
+| `users/{uid}/apps/{appId}` | 앱 하나: 패키지, 이름, 처음·마지막으로 본 시각, 누적 개수 |
+| `users/{uid}/notifications/{noteId}` | 알림 한 건: appId, deviceId, 받은·지워진 시각, 지운 방식. 제목·본문 없음 |
+| `users/{uid}/days/{yyyy-mm-dd}` | UTC 하루 집계: 앱별·기기별·시각별 개수 |
+
+알림 한 건 기록은 90일이 지나면 앱이 계정 동기화 때 지웁니다. 서버 쪽에서도 지우려면 Firestore 콘솔 > TTL 에서 컬렉션 그룹 `notifications` 의 `expireAt` 필드로 정책을 만듭니다(선택).
 3. 프로젝트 설정의 웹 API 키와 프로젝트 ID 를 앱 설정 > 계정에 넣거나, 빌드할 때 환경 변수 `NOTIBRIDGE_FIREBASE_API_KEY`, `NOTIBRIDGE_FIREBASE_PROJECT_ID` 로 넣습니다.
 
 소셜 로그인(선택). 값이 있는 버튼만 앱에 나타납니다.

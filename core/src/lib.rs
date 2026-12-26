@@ -11,6 +11,7 @@ pub mod node;
 pub mod oauth;
 pub mod pairing;
 pub mod release;
+pub mod stats;
 pub mod store;
 pub mod types;
 

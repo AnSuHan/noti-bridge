@@ -15,7 +15,7 @@ use prost::Message;
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
-use crate::cloud::{CloudClient, CloudConfig, RemoteDevice, RemoteFilters, Session};
+use crate::cloud::{CloudClient, CloudConfig, RemoteDevice, RemoteFilters, RemoteStatsSetting, Session};
 use crate::oauth::{self, GithubDevice, GoogleLogin};
 use crate::crypto::StorageCipher;
 use crate::engine::Engine;
@@ -48,6 +48,11 @@ const CLOSE_DUPLICATE: u32 = 4409;
 const META_CLOUD_CONFIG: &str = "cloud_config";
 const META_CLOUD_SESSION: &str = "cloud_session";
 const META_CLOUD_LAST_SYNC: &str = "cloud_last_sync";
+/// 계정 통계 설정의 이 기기 사본: 켜짐(1/0)과 바꾼 시각(ms).
+const META_STATS_ENABLED: &str = "stats_enabled";
+const META_STATS_UPDATED: &str = "stats_updated_at";
+/// 계정 동기화(기기 목록·필터·통계 설정)를 다시 하는 간격. 통계 사건은 정리 주기(10분)마다 올린다.
+const CLOUD_RESYNC_MS: i64 = 60 * 60 * 1000;
 
 pub trait NodeListener: Send + Sync {
     fn on_event(&self, event: NodeEvent);
@@ -210,6 +215,7 @@ impl Node {
         if let Some(session) = saved.and_then(|b| serde_json::from_slice::<Session>(&b).ok()) {
             *inner.session.lock().unwrap() = Some(session);
         }
+        inner.refresh_stats()?;
 
         tokio::spawn(accept_loop(inner.clone()));
         tokio::spawn(maintain_loop(inner.clone()));
@@ -457,6 +463,7 @@ impl Node {
     async fn finish_sign_in(&self, session: Session) -> Result<()> {
         self.save_session(Some(&session))?;
         *self.inner.session.lock().unwrap() = Some(session);
+        self.inner.refresh_stats()?;
         self.cloud_sync().await
     }
 
@@ -557,6 +564,7 @@ impl Node {
             github_available: config.as_ref().is_some_and(|c| !c.github_client_id.is_empty()),
             project_id: config.map(|c| c.project_id).unwrap_or_default(),
             last_sync,
+            stats_enabled: self.inner.stats_setting().enabled,
         }
     }
 
@@ -589,22 +597,24 @@ impl Node {
         }
         *self.inner.session.lock().unwrap() = None;
         self.save_session(None)?;
-        self.inner.engine.lock().unwrap().store.delete_meta(META_CLOUD_LAST_SYNC)?;
+        self.inner.forget_account_meta()?;
         self.inner.emit(NodeEvent::CloudChanged);
         Ok(())
     }
 
-    /// 계정 삭제. 계정에 저장된 기기 목록·필터를 지운 뒤 Firebase 계정을 지우고 로그아웃한다.
+    /// 계정 삭제. 계정에 저장된 기기 목록·필터·알림 통계를 지운 뒤 Firebase 계정을 지우고 로그아웃한다.
     /// 이 기기의 알림·페어링·필터는 그대로 둔다(계정과 무관한 기기 데이터).
     /// 로그인한 지 오래돼 Firebase 가 다시 로그인을 요구하면 데이터만 지운 채 오류를 돌려준다.
     pub async fn cloud_delete_account(&self) -> Result<()> {
         let _guard = self.inner.cloud_lock.lock().await;
         let (config, session) = self.cloud_ready().await?;
+        // 데이터를 지우는 동안 이 기기가 통계를 다시 올리지 않게 먼저 끈다.
+        self.inner.engine.lock().unwrap().set_stats(false)?;
         self.inner.cloud.delete_account_data(&config, &session).await?;
         self.inner.cloud.delete_account(&config, &session).await?;
         *self.inner.session.lock().unwrap() = None;
         self.save_session(None)?;
-        self.inner.engine.lock().unwrap().store.delete_meta(META_CLOUD_LAST_SYNC)?;
+        self.inner.forget_account_meta()?;
         self.inner.emit(NodeEvent::CloudChanged);
         Ok(())
     }
@@ -666,6 +676,22 @@ impl Node {
                 self.inner.cloud.put_filters(&config, &session, &filters).await?;
             }
         }
+
+        let remote = self.inner.cloud.stats_setting(&config, &session).await?;
+        let local = self.inner.stats_setting();
+        match remote {
+            Some(r) if r.updated_at > local.updated_at => self.inner.save_stats_setting(r)?,
+            Some(r) if r.updated_at == local.updated_at => {}
+            _ if local.updated_at > 0 => self.inner.cloud.put_stats_setting(&config, &session, local).await?,
+            _ => {}
+        }
+        self.flush_stats_locked(&config, &session).await?;
+        if self.inner.stats_setting().enabled {
+            let cutoff = now_ms() - crate::stats::NOTE_TTL_MS;
+            if let Err(e) = self.inner.cloud.delete_old_notes(&config, &session, cutoff, 400).await {
+                tracing::warn!("오래된 통계 기록 정리 실패: {e}");
+            }
+        }
         self.inner.engine.lock().unwrap().store.set_meta_u64(META_CLOUD_LAST_SYNC, now_ms() as u64)?;
         self.inner.emit(NodeEvent::CloudChanged);
         Ok(())
@@ -690,6 +716,96 @@ impl Node {
             .collect();
         out.sort_by(|a, b| b.is_self.cmp(&a.is_self).then(b.updated_at.cmp(&a.updated_at)));
         Ok(out)
+    }
+
+    /// 이 계정의 알림 통계 수집을 켜거나 끈다. 계정 설정이라 같은 계정의 다른 기기도 다음 동기화 때 따라간다.
+    /// 끄면 이 기기에 쌓아 둔(아직 올리지 않은) 사건은 버린다. 이미 올린 통계는 cloud_delete_stats 로 지운다.
+    pub async fn cloud_set_stats_enabled(&self, enabled: bool) -> Result<()> {
+        let _guard = self.inner.cloud_lock.lock().await;
+        let (config, session) = self.cloud_ready().await?;
+        let setting = RemoteStatsSetting { enabled, updated_at: now_ms() };
+        self.inner.save_stats_setting(setting)?;
+        self.inner.cloud.put_stats_setting(&config, &session, setting).await?;
+        self.inner.emit(NodeEvent::CloudChanged);
+        Ok(())
+    }
+
+    /// 쌓아 둔 통계 사건을 계정에 올린다. cloud_lock 을 잡은 채로 부른다.
+    async fn flush_stats_locked(&self, config: &CloudConfig, session: &Session) -> Result<()> {
+        // 한 번에 너무 오래 붙잡지 않도록 이번 차례에는 최대 20번(2,000건)만 올린다.
+        for _ in 0..20 {
+            let (last, events) = self.inner.engine.lock().unwrap().store.stat_batch(crate::stats::EVENTS_PER_COMMIT)?;
+            if last == 0 {
+                return Ok(());
+            }
+            let uid = session.uid.clone();
+            let writes = crate::stats::commit_writes(&self.inner.device_id, &events, |path| {
+                config.doc_name(&format!("users/{uid}/{path}"))
+            });
+            self.inner.cloud.commit(config, session, writes).await?;
+            self.inner.engine.lock().unwrap().store.delete_stats_through(last)?;
+        }
+        Ok(())
+    }
+
+    /// 쌓아 둔 통계 사건을 지금 올린다.
+    pub async fn cloud_flush_stats(&self) -> Result<()> {
+        let _guard = self.inner.cloud_lock.lock().await;
+        let (config, session) = self.cloud_ready().await?;
+        self.flush_stats_locked(&config, &session).await
+    }
+
+    /// 오늘까지 days 일 동안의 알림 통계. tz_offset_min 은 보는 기기의 UTC 와의 차이(분, 한국은 540).
+    /// 이 기기에 쌓인 사건을 먼저 올려 본다(실패해도 계정에 있는 것으로 계산한다).
+    pub async fn cloud_stats(&self, days: u32, tz_offset_min: i32) -> Result<StatsSummary> {
+        let _guard = self.inner.cloud_lock.lock().await;
+        let (config, session) = self.cloud_ready().await?;
+        if let Err(e) = self.flush_stats_locked(&config, &session).await {
+            tracing::warn!("통계 올리기 실패: {e}");
+        }
+        let now = now_ms();
+        let paths: Vec<String> = crate::stats::needed_days(now, days, tz_offset_min)
+            .into_iter()
+            .map(|d| format!("users/{}/days/{d}", session.uid))
+            .collect();
+        let day_docs = self.inner.cloud.batch_get(&config, &session, &paths).await?;
+        let apps = self.inner.cloud.stats_apps(&config, &session).await?;
+        let devices = self
+            .inner
+            .cloud
+            .devices(&config, &session)
+            .await?
+            .into_iter()
+            .map(|d| (d.device_id, (d.name, d.platform)))
+            .collect();
+        let pending = self.inner.engine.lock().unwrap().store.stat_count()?;
+        let input = crate::stats::StatsInput { days: day_docs, apps, devices };
+        Ok(crate::stats::summarize(&input, now, days, tz_offset_min, pending))
+    }
+
+    /// 계정에 올린 알림 통계를 모두 지운다. 수집 설정(켜짐/꺼짐)은 그대로 둔다.
+    pub async fn cloud_delete_stats(&self) -> Result<()> {
+        let _guard = self.inner.cloud_lock.lock().await;
+        let (config, session) = self.cloud_ready().await?;
+        self.inner.engine.lock().unwrap().store.clear_stats()?;
+        self.inner.cloud.delete_stats_data(&config, &session).await?;
+        self.inner.emit(NodeEvent::CloudChanged);
+        Ok(())
+    }
+
+    /// 정리 주기마다 부른다. 로그인돼 있으면 한 시간에 한 번 계정을 동기화하고, 그 사이에는 통계 사건만 올린다.
+    async fn cloud_periodic(&self) -> Result<()> {
+        if self.inner.session.lock().unwrap().is_none() {
+            return Ok(());
+        }
+        let last = self.inner.engine.lock().unwrap().store.meta_u64(META_CLOUD_LAST_SYNC)? as i64;
+        if now_ms() - last >= CLOUD_RESYNC_MS {
+            return self.cloud_sync().await;
+        }
+        if self.inner.engine.lock().unwrap().store.stat_count()? > 0 {
+            self.cloud_flush_stats().await?;
+        }
+        Ok(())
     }
 
     pub fn icon(&self, hash: &str) -> Result<Option<Vec<u8>>> {
@@ -741,6 +857,43 @@ impl Node {
 impl Inner {
     fn emit(&self, event: NodeEvent) {
         self.listener.on_event(event);
+    }
+
+    /// 이 기기에 저장된 계정 통계 설정.
+    fn stats_setting(&self) -> RemoteStatsSetting {
+        let engine = self.engine.lock().unwrap();
+        RemoteStatsSetting {
+            enabled: engine.store.meta_u64(META_STATS_ENABLED).unwrap_or(0) == 1,
+            updated_at: engine.store.meta_u64(META_STATS_UPDATED).unwrap_or(0) as i64,
+        }
+    }
+
+    fn save_stats_setting(&self, setting: RemoteStatsSetting) -> Result<()> {
+        {
+            let engine = self.engine.lock().unwrap();
+            engine.store.set_meta_u64(META_STATS_ENABLED, u64::from(setting.enabled))?;
+            engine.store.set_meta_u64(META_STATS_UPDATED, setting.updated_at.max(0) as u64)?;
+        }
+        self.refresh_stats()
+    }
+
+    /// 로그인돼 있고 계정에서 통계를 켰을 때만 엔진이 사건을 모은다.
+    fn refresh_stats(&self) -> Result<()> {
+        let on = self.session.lock().unwrap().is_some() && self.stats_setting().enabled;
+        let mut engine = self.engine.lock().unwrap();
+        if engine.stats_on() != on {
+            engine.set_stats(on)?;
+        }
+        Ok(())
+    }
+
+    /// 로그아웃·계정 삭제 뒤 이 기기에 남은 계정 관련 값을 지운다. 다음에 로그인하는 계정의 설정을 새로 받는다.
+    fn forget_account_meta(&self) -> Result<()> {
+        let mut engine = self.engine.lock().unwrap();
+        for key in [META_CLOUD_LAST_SYNC, META_STATS_ENABLED, META_STATS_UPDATED] {
+            engine.store.delete_meta(key)?;
+        }
+        engine.set_stats(false)
     }
 
     fn emit_all(&self, events: Vec<NodeEvent>) {
@@ -830,6 +983,9 @@ async fn maintain_loop(inner: Arc<Inner>) {
         match result {
             Ok(events) => inner.emit_all(events),
             Err(e) => tracing::warn!("저장소 정리 실패: {e}"),
+        }
+        if let Err(e) = (Node { inner: inner.clone() }).cloud_periodic().await {
+            tracing::warn!("계정 동기화 실패: {e}");
         }
     }
 }

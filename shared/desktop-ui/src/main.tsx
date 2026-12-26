@@ -36,6 +36,28 @@ type Cloud = {
   last_sync: number;
   google_available: boolean;
   github_available: boolean;
+  stats_enabled: boolean;
+};
+type AppStat = {
+  app_id: string;
+  app_pkg: string;
+  app_name: string;
+  posted: number;
+  removed: number;
+  expired: number;
+  peak_hour: number;
+};
+type StatsSummary = {
+  days: number;
+  posted: number;
+  removed: number;
+  expired: number;
+  per_day: { date: string; posted: number }[];
+  per_hour: number[];
+  apps: AppStat[];
+  devices: { device_id: string; name: string; platform: string; posted: number }[];
+  pending: number;
+  generated_at: number;
 };
 type DeviceCode = { user_code: string; verification_uri: string; expires_at: number };
 type State = {
@@ -869,8 +891,223 @@ function About({ state }: { state: State }) {
   );
 }
 
-type Tab = "notifications" | "devices" | "settings" | "about";
-const TABS: Tab[] = ["notifications", "devices", "settings", "about"];
+
+/** 막대 하나의 높이(최댓값 대비 %). */
+function bar(value: number, max: number) {
+  return `${max > 0 ? Math.max(2, (value / max) * 100) : 0}%`;
+}
+
+function BarChart({ items }: { items: { label: string; value: number; title: string }[] }) {
+  const max = Math.max(0, ...items.map((i) => i.value));
+  return (
+    <div className="chart">
+      {items.map((i) => (
+        <div key={i.label} className="chart-col" title={i.title}>
+          <div className="chart-bar" style={{ height: i.value ? bar(i.value, max) : 0 }} />
+          <span className="chart-label">{i.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const RANGES = [7, 30, 90];
+
+/** 알림 통계. 계정에 로그인하고 Firebase 저장에 동의(통계 켜기)한 뒤에만 기록을 읽어 보여 준다. */
+function Stats({ state, onError }: { state: State; onError: (m: string) => void }) {
+  const { t, lang } = useT();
+  const cloud = state.cloud;
+  const [days, setDays] = useState(7);
+  const [stats, setStats] = useState<StatsSummary>();
+  const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const ready = cloud.signed_in && cloud.stats_enabled;
+  const load = useCallback(() => {
+    if (!ready) return;
+    setBusy(true);
+    invoke<StatsSummary>("cloud_stats", { days, tzOffsetMin: -new Date().getTimezoneOffset() })
+      .then(setStats)
+      .catch(onError)
+      .finally(() => setBusy(false));
+  }, [ready, days, onError]);
+  useEffect(load, [load]);
+  const run = (cmd: string, args?: Record<string, unknown>, done?: () => void) => {
+    setBusy(true);
+    invoke(cmd, args)
+      .then(() => done?.())
+      .catch(onError)
+      .finally(() => setBusy(false));
+  };
+
+  if (!cloud.signed_in) {
+    return (
+      <>
+        <h2>{t.statsTitle}</h2>
+        <p className="muted">{t.statsSignIn}</p>
+      </>
+    );
+  }
+  if (!cloud.stats_enabled) {
+    return (
+      <>
+        <h2>{t.statsTitle}</h2>
+        <div className="card">
+          <p>{t.statsDisclosure}</p>
+          <div className="row">
+            <button disabled={busy} onClick={() => run("cloud_set_stats_enabled", { enabled: true })}>
+              {busy ? t.working : t.statsEnable}
+            </button>
+            <button className="link" onClick={() => invoke("open_url", { url: privacyUrl(lang) })}>
+              {t.privacyPolicy}
+            </button>
+          </div>
+        </div>
+      </>
+    );
+  }
+  const name = (a: AppStat) => a.app_name || a.app_pkg;
+  const shortDate = (date: string) => {
+    const [, m, d] = date.split("-").map(Number);
+    return `${m}/${d}`;
+  };
+  const deviceLabel = (id: string, n: string) => n || `${t.statsUnknownDevice} (${id.slice(0, 6)})`;
+  return (
+    <>
+      <h2>{t.statsTitle}</h2>
+      <p className="muted small">{t.statsHint}</p>
+      <div className="row">
+        <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
+          {RANGES.map((n) => (
+            <option key={n} value={n}>
+              {t.statsDays(n)}
+            </option>
+          ))}
+        </select>
+        <button className="quiet" disabled={busy} onClick={load}>
+          {busy ? t.working : t.statsRefresh}
+        </button>
+      </div>
+      {stats && (
+        <>
+          <div className="stat-tiles">
+            <div className="stat-tile">
+              <span className="muted small">{t.statsPosted}</span>
+              <strong>{stats.posted.toLocaleString(locale(lang))}</strong>
+            </div>
+            <div className="stat-tile">
+              <span className="muted small">{t.statsPerDay}</span>
+              <strong>{(stats.posted / stats.days).toLocaleString(locale(lang), { maximumFractionDigits: 1 })}</strong>
+            </div>
+            <div className="stat-tile">
+              <span className="muted small">{t.statsRemoved}</span>
+              <strong>{stats.removed.toLocaleString(locale(lang))}</strong>
+            </div>
+            <div className="stat-tile">
+              <span className="muted small">{t.statsExpired}</span>
+              <strong>{stats.expired.toLocaleString(locale(lang))}</strong>
+            </div>
+          </div>
+          {stats.pending > 0 && <p className="muted small">{t.statsPending(stats.pending)}</p>}
+          {stats.posted === 0 ? (
+            <p className="muted">{t.statsEmpty}</p>
+          ) : (
+            <>
+              <h3>{t.statsByDay}</h3>
+              <BarChart
+                items={stats.per_day.map((d, i) => ({
+                  // 기간이 길면 날짜 글자를 띄엄띄엄 보인다.
+                  label: stats.days <= 7 || i % Math.ceil(stats.days / 7) === 0 ? shortDate(d.date) : "",
+                  value: d.posted,
+                  title: `${d.date}: ${d.posted}`,
+                }))}
+              />
+              <h3>{t.statsByHour}</h3>
+              <BarChart
+                items={stats.per_hour.map((n, h) => ({
+                  label: h % 3 === 0 ? String(h) : "",
+                  value: n,
+                  title: `${t.statsHour(h)}: ${n}`,
+                }))}
+              />
+              <h3>{t.statsByApp}</h3>
+              <table className="stats-table">
+                <thead>
+                  <tr>
+                    <th>{t.statsApp}</th>
+                    <th>{t.statsPosted}</th>
+                    <th>{t.statsShare}</th>
+                    <th>{t.statsRemoved}</th>
+                    <th>{t.statsPeak}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {stats.apps.map((a) => (
+                    <tr key={a.app_id}>
+                      <td title={a.app_pkg}>{name(a)}</td>
+                      <td>{a.posted.toLocaleString(locale(lang))}</td>
+                      <td>
+                        <span className="share" style={{ width: bar(a.posted, stats.posted) }} />{" "}
+                        {stats.posted ? Math.round((a.posted / stats.posted) * 100) : 0}%
+                      </td>
+                      <td>{a.removed.toLocaleString(locale(lang))}</td>
+                      <td>{a.posted ? t.statsHour(a.peak_hour) : "-"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {stats.devices.length > 0 && (
+                <>
+                  <h3>{t.statsByDevice}</h3>
+                  {stats.devices.map((d) => (
+                    <p key={d.device_id}>
+                      {deviceLabel(d.device_id, d.name)} <span className="badge">{d.platform || "?"}</span>{" "}
+                      {d.posted.toLocaleString(locale(lang))}
+                    </p>
+                  ))}
+                </>
+              )}
+            </>
+          )}
+        </>
+      )}
+      <div className="row stats-actions">
+        <button className="quiet" disabled={busy} onClick={() => run("cloud_set_stats_enabled", { enabled: false }, () => setStats(undefined))}>
+          {t.statsDisable}
+        </button>
+        {!confirmDelete && (
+          <button className="quiet" disabled={busy} onClick={() => setConfirmDelete(true)}>
+            {t.statsDelete}
+          </button>
+        )}
+      </div>
+      {confirmDelete && (
+        <div className="card">
+          <p>{t.statsDeleteWarning}</p>
+          <div className="row">
+            <button
+              disabled={busy}
+              onClick={() =>
+                run("cloud_delete_stats", undefined, () => {
+                  setConfirmDelete(false);
+                  onError(t.statsDeleted);
+                  load();
+                })
+              }
+            >
+              {busy ? t.working : t.statsDeleteConfirm}
+            </button>
+            <button className="quiet" disabled={busy} onClick={() => setConfirmDelete(false)}>
+              {t.cancel}
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+type Tab = "notifications" | "devices" | "stats" | "settings" | "about";
+const TABS: Tab[] = ["notifications", "devices", "stats", "settings", "about"];
 
 function App() {
   const [state, setState] = useState<State>();
@@ -923,7 +1160,13 @@ function App() {
   }, [lang]);
 
   if (!state) return <main className="muted">{t.loading}</main>;
-  const tabLabel = { notifications: t.tabNotifications, devices: t.tabDevices, settings: t.tabSettings, about: t.tabAbout };
+  const tabLabel = {
+    notifications: t.tabNotifications,
+    devices: t.tabDevices,
+    stats: t.tabStats,
+    settings: t.tabSettings,
+    about: t.tabAbout,
+  };
   const confirm = (accepted: boolean) => {
     if (accepted) setWaiting(true);
     invoke("confirm_pairing", { accepted });
@@ -940,6 +1183,7 @@ function App() {
         </nav>
         {tab === "notifications" && <Notifications state={state} />}
         {tab === "devices" && <Devices state={state} />}
+        {tab === "stats" && <Stats state={state} onError={setMessage} />}
         {tab === "settings" && <Settings state={state} onError={setMessage} />}
         {tab === "about" && <About state={state} />}
         {code && (

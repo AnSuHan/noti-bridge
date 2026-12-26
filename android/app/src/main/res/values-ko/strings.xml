@@ -14,7 +14,7 @@
     <string name="tab_about">정보</string>
 
     <string name="onboarding_title">시작하기</string>
-    <string name="onboarding_listener">1단계: noti-bridge 는 폰의 알림(앱 이름, 제목, 본문, 버튼)을 읽어 직접 페어링한 PC 에만 종단 간 암호화로 보냅니다. 개발자나 다른 서버에는 보내지 않고, 은행·인증 앱은 기본으로 본문을 숨깁니다. 계속하려면 알림 접근을 허용해 주세요.</string>
+    <string name="onboarding_listener">1단계: noti-bridge 는 폰의 알림(앱 이름, 제목, 본문, 버튼)을 읽어 직접 페어링한 PC 에만 종단 간 암호화로 보냅니다. 알림 내용은 개발자나 다른 서버에 보내지 않고(통계 탭에서 동의해 켠 경우에만 알림의 앱과 시각을 내 계정에 저장), 은행·인증 앱은 기본으로 본문을 숨깁니다. 계속하려면 알림 접근을 허용해 주세요.</string>
     <string name="onboarding_listener_button">알림 접근 허용</string>
     <string name="onboarding_battery">2단계: noti-bridge 는 서버 없이 PC 와 직접 연결합니다. 폰이 잠든 동안에도 연결이 끊기지 않도록 배터리 최적화에서 제외해 주세요. 건너뛰어도 쓸 수 있지만 알림이 늦게 올 수 있습니다.</string>
     <string name="onboarding_battery_later">나중에</string>
@@ -57,7 +57,7 @@
     <string name="policy_block">차단</string>
 
     <string name="account">계정</string>
-    <string name="account_hint">같은 계정에 로그인한 기기 목록과 필터가 동기화됩니다. 알림 내용은 계정에 올리지 않습니다.</string>
+    <string name="account_hint">같은 계정에 로그인한 기기 목록과 필터가 동기화됩니다. 알림 제목과 본문은 계정에 올리지 않습니다. 통계 탭에서 통계를 켜면 알림의 앱과 시각을 저장합니다.</string>
     <string name="firebase_not_configured">이 빌드에는 계정 로그인이 들어 있지 않습니다. 로그인 없이도 모든 기능을 쓸 수 있습니다.</string>
     <string name="api_key">웹 API 키</string>
     <string name="project_id">프로젝트 ID</string>
@@ -69,7 +69,7 @@
     <string name="sign_out">로그아웃</string>
     <string name="delete_account">계정 삭제</string>
     <string name="delete_account_title">계정을 삭제할까요?</string>
-    <string name="delete_account_message">계정과 계정에 저장된 기기 목록·필터를 모두 지웁니다. 되돌릴 수 없습니다. 이 폰의 알림과 페어링은 그대로 남습니다.</string>
+    <string name="delete_account_message">계정과 계정에 저장된 기기 목록·필터·알림 통계를 모두 지웁니다. 되돌릴 수 없습니다. 이 폰의 알림과 페어링은 그대로 남습니다.</string>
     <string name="delete_account_confirm">영구 삭제</string>
     <string name="sync_now">지금 동기화</string>
     <string name="signed_in_as">%1$s 로 로그인됨</string>
@@ -117,4 +117,29 @@
     <string name="forgot_password">비밀번호 재설정</string>
     <string name="reset_sent">%1$s 로 비밀번호 재설정 메일을 보냈습니다.</string>
     <string name="enter_email_first">이메일을 먼저 입력하세요.</string>
+
+    <!-- 알림 통계 -->
+    <string name="tab_stats">통계</string>
+    <string name="stats_title">알림 통계</string>
+    <string name="stats_sign_in">설정 &gt; 계정에서 로그인하면 알림 통계를 모아 볼 수 있습니다.</string>
+    <string name="stats_disclosure">통계를 켜면 이 계정에 로그인한 기기가 받은 알림마다 앱 이름과 패키지, 받은 시각, 지워진 시각과 방식, 받은 기기를 계정(Google Firebase)에 저장합니다. 알림 제목과 본문은 저장하지 않습니다. 같은 계정의 모든 기기에 적용되며, 언제든 끄거나 저장된 통계를 지울 수 있습니다.</string>
+    <string name="stats_enable">동의하고 통계 켜기</string>
+    <string name="stats_disable">통계 끄기</string>
+    <string name="stats_delete">저장된 통계 지우기</string>
+    <string name="stats_delete_message">계정에 저장된 알림 통계를 모두 지웁니다. 되돌릴 수 없습니다. 통계 켜짐/꺼짐 설정은 그대로입니다.</string>
+    <string name="stats_delete_confirm">통계 영구 삭제</string>
+    <string name="stats_days">%1$d일</string>
+    <string name="stats_posted">받은 알림</string>
+    <string name="stats_per_day">하루 평균</string>
+    <string name="stats_removed">지워진 알림</string>
+    <string name="stats_expired">시간이 지나 사라진 알림</string>
+    <string name="stats_pending">이 폰에 아직 올리지 못한 기록 %1$d건이 있습니다. 연결되면 올립니다.</string>
+    <string name="stats_empty">이 기간에 모인 알림이 없습니다. 통계는 켠 뒤에 받은 알림부터 모입니다.</string>
+    <string name="stats_hint">알림을 읽는 기기(Android 폰, 스토어판 Windows)가 모은 기록입니다. 날짜와 시각은 이 폰의 시간대 기준입니다.</string>
+    <string name="stats_by_day">날짜별</string>
+    <string name="stats_by_hour">시간대별</string>
+    <string name="stats_by_app">앱별</string>
+    <string name="stats_by_device">기기별</string>
+    <string name="stats_app_detail">지워짐 %1$d · 많은 시각 %2$d시</string>
+    <string name="stats_unknown_device">로그아웃한 기기</string>
 </resources>

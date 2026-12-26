@@ -21,6 +21,8 @@ pub struct Engine {
     pub store: Store,
     device_id: String,
     retention_ms: i64,
+    /// 알림 통계를 모으는지. 계정에 로그인했고 계정 설정에서 켠 경우에만 노드가 켠다.
+    stats: bool,
 }
 
 /// 같은 알림의 동시 변경 해결: version 이 큰 쪽, 동률이면 dismissed 우선.
@@ -40,15 +42,28 @@ fn filter_specs(filters: &[NotificationFilter]) -> Vec<FilterSpec> {
 
 impl Engine {
     pub fn open(path: &Path, cipher: StorageCipher, device_id: String, retention_ms: i64) -> Result<Self> {
-        Ok(Self { store: Store::open(path, cipher)?, device_id, retention_ms })
+        Ok(Self { store: Store::open(path, cipher)?, device_id, retention_ms, stats: false })
     }
 
     pub fn open_in_memory(cipher: StorageCipher, device_id: String, retention_ms: i64) -> Result<Self> {
-        Ok(Self { store: Store::open_in_memory(cipher)?, device_id, retention_ms })
+        Ok(Self { store: Store::open_in_memory(cipher)?, device_id, retention_ms, stats: false })
     }
 
     pub fn device_id(&self) -> &str {
         &self.device_id
+    }
+
+    /// 통계 수집을 켜거나 끈다. 끄면 아직 올리지 않은 사건도 버린다.
+    pub fn set_stats(&mut self, on: bool) -> Result<()> {
+        if !on {
+            self.store.clear_stats()?;
+        }
+        self.stats = on;
+        Ok(())
+    }
+
+    pub fn stats_on(&self) -> bool {
+        self.stats
     }
 
     /// 관측한 값까지 시계를 당긴 뒤 1 증가시킨 값을 돌려준다.
@@ -155,6 +170,18 @@ impl Engine {
                 pinned: false,
             };
             store.upsert_notification(&rec)?;
+            if self.stats && !was_active {
+                let note_id = crate::stats::note_id(&rec.nid, now);
+                store.track_stat(&rec.nid, &note_id, &rec.app_pkg, now)?;
+                store.push_stat(&crate::stats::StatEvent::Posted {
+                    note_id,
+                    app_pkg: rec.app_pkg.clone(),
+                    app_name: rec.app_name.clone(),
+                    at: now,
+                    ongoing: rec.ongoing,
+                    body_hidden: rec.body_hidden,
+                })?;
+            }
             // 내용이 바뀌면 숨겼던 알림도 다시 보인다(새 메시지). 재생 중 알림은 곡이 바뀌어도 숨긴 채로 둔다.
             if !rec.ongoing {
                 store.set_hidden(&rec.nid, false)?;
@@ -183,6 +210,10 @@ impl Engine {
                 RemovalReason::Dismissed => NotificationState::Dismissed,
                 RemovalReason::Expired => NotificationState::Expired,
             };
+            if let Some((note_id, app_pkg)) = store.take_tracked(&nid)? {
+                let expired = reason == RemovalReason::Expired;
+                store.push_stat(&crate::stats::StatEvent::Removed { note_id, app_pkg, at: now, expired })?;
+            }
             rec.version = self.tick(rec.version)?;
             rec.updated_at = now;
             store.upsert_notification(&rec)?;
@@ -683,6 +714,7 @@ impl Engine {
         self.store.transaction(|store| {
             let expired = store.purge_notifications(cutoff)?;
             store.compact_events(cutoff)?;
+            store.purge_tracked(now - crate::stats::NOTE_TTL_MS)?;
             Ok(expired
                 .into_iter()
                 .map(|nid| NodeEvent::NotificationRemoved { nid, state: NotificationState::Expired })
@@ -749,6 +781,32 @@ mod tests {
 
     fn state(e: &Engine, nid: &str) -> NotificationState {
         e.store.notification(nid).unwrap().unwrap().state
+    }
+
+    #[test]
+    fn stats_record_new_posts_and_removals_only_when_on() {
+        let mut phone = engine("phone");
+        phone.capture_posted(captured("k0", "off"), NOW).unwrap();
+        assert_eq!(phone.store.stat_count().unwrap(), 0);
+        phone.set_stats(true).unwrap();
+        phone.capture_posted(captured("k1", "a"), NOW).unwrap();
+        // 같은 알림의 갱신은 새 알림으로 세지 않는다.
+        phone.capture_posted(captured("k1", "b"), NOW + 1).unwrap();
+        phone.capture_removed("k1", RemovalReason::Dismissed, NOW + 2).unwrap();
+        // 통계를 켜기 전에 온 알림이 지워져도 기록하지 않는다.
+        phone.capture_removed("k0", RemovalReason::Expired, NOW + 3).unwrap();
+        let (last, events) = phone.store.stat_batch(10).unwrap();
+        assert_eq!(events.len(), 2);
+        let crate::stats::StatEvent::Posted { note_id, app_pkg, .. } = &events[0] else { panic!("posted") };
+        assert_eq!(app_pkg, "com.example");
+        assert!(matches!(&events[1], crate::stats::StatEvent::Removed { note_id: n, expired: false, .. } if n == note_id));
+        phone.store.delete_stats_through(last).unwrap();
+        assert_eq!(phone.store.stat_count().unwrap(), 0);
+        // 끄면 쌓인 사건과 추적 목록을 버린다.
+        phone.capture_posted(captured("k2", "c"), NOW + 4).unwrap();
+        phone.set_stats(false).unwrap();
+        phone.capture_removed("k2", RemovalReason::Dismissed, NOW + 5).unwrap();
+        assert_eq!(phone.store.stat_count().unwrap(), 0);
     }
 
     #[test]

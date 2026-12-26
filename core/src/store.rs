@@ -8,6 +8,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::crypto::StorageCipher;
 use crate::error::Result;
 use crate::pb;
+use crate::stats::StatEvent;
 use crate::types::{AppPolicy, AppRule, FilterKind, NotificationFilter, NotificationRecord, NotificationState};
 
 const SCHEMA: &str = "
@@ -52,6 +53,13 @@ CREATE TABLE IF NOT EXISTS filters (
 );
 CREATE TABLE IF NOT EXISTS hidden (nid TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS pinned (nid TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS stats_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, payload BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS stats_tracked (
+  nid TEXT PRIMARY KEY,
+  note_id TEXT NOT NULL,
+  app_pkg TEXT NOT NULL,
+  posted_at INTEGER NOT NULL
+);
 ";
 
 /// 사용자가 따로 정하지 않아도 본문을 숨기는 은행·인증 앱.
@@ -535,6 +543,73 @@ impl Store {
         } else {
             self.conn.execute("DELETE FROM pinned WHERE nid = ?1", [nid])?;
         }
+        Ok(())
+    }
+
+    /// 계정에 올릴 통계 사건을 쌓는다. 앱 패키지와 시각뿐이지만 다른 저장 데이터처럼 암호화한다.
+    pub fn push_stat(&self, event: &StatEvent) -> Result<()> {
+        let json = serde_json::to_vec(event).map_err(|e| crate::CoreError::Storage(e.to_string()))?;
+        self.conn.execute("INSERT INTO stats_outbox(payload) VALUES (?1)", [self.cipher.seal(&json)?])?;
+        Ok(())
+    }
+
+    /// 오래된 것부터 limit 개. 읽지 못하는 행은 건너뛰고 다음에 지운다.
+    pub fn stat_batch(&self, limit: usize) -> Result<(i64, Vec<StatEvent>)> {
+        let mut stmt = self.conn.prepare("SELECT id, payload FROM stats_outbox ORDER BY id LIMIT ?1")?;
+        let rows = stmt.query_map([limit as i64], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?)))?;
+        let (mut last, mut out) = (0, Vec::new());
+        for row in rows {
+            let (id, payload) = row?;
+            last = id;
+            let event = self.cipher.open(&payload).ok().and_then(|p| serde_json::from_slice(&p).ok());
+            out.extend(event);
+        }
+        Ok((last, out))
+    }
+
+    pub fn delete_stats_through(&self, id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM stats_outbox WHERE id <= ?1", [id])?;
+        Ok(())
+    }
+
+    pub fn stat_count(&self) -> Result<u64> {
+        let n: i64 = self.conn.query_row("SELECT COUNT(*) FROM stats_outbox", [], |r| r.get(0))?;
+        Ok(n as u64)
+    }
+
+    /// 쌓아 둔 사건과 추적 중인 알림을 모두 버린다(통계 끄기, 로그아웃, 계정 삭제).
+    pub fn clear_stats(&self) -> Result<()> {
+        self.conn.execute_batch("DELETE FROM stats_outbox; DELETE FROM stats_tracked;")?;
+        Ok(())
+    }
+
+    /// 통계에 게시로 기록한 알림. 지워질 때 같은 문서에 지운 시각을 붙인다.
+    pub fn track_stat(&self, nid: &str, note_id: &str, app_pkg: &str, posted_at: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO stats_tracked(nid, note_id, app_pkg, posted_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(nid) DO UPDATE SET note_id = excluded.note_id, app_pkg = excluded.app_pkg,
+               posted_at = excluded.posted_at",
+            params![nid, note_id, app_pkg, posted_at],
+        )?;
+        Ok(())
+    }
+
+    /// 추적 중이던 알림을 꺼내고 목록에서 뺀다: (note_id, app_pkg).
+    pub fn take_tracked(&self, nid: &str) -> Result<Option<(String, String)>> {
+        let row = self
+            .conn
+            .query_row("SELECT note_id, app_pkg FROM stats_tracked WHERE nid = ?1", [nid], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .optional()?;
+        if row.is_some() {
+            self.conn.execute("DELETE FROM stats_tracked WHERE nid = ?1", [nid])?;
+        }
+        Ok(row)
+    }
+
+    pub fn purge_tracked(&self, cutoff: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM stats_tracked WHERE posted_at < ?1", [cutoff])?;
         Ok(())
     }
 }

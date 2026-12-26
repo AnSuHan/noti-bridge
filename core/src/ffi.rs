@@ -210,6 +210,21 @@ impl NotiBridgeNode {
         self.runtime.block_on(self.node.cloud_devices())
     }
 
+    /// 이 계정의 알림 통계 수집을 켜거나 끈다. 네트워크를 쓰므로 UI 스레드가 아닌 곳에서 부른다.
+    pub fn cloud_set_stats_enabled(&self, enabled: bool) -> Result<()> {
+        self.runtime.block_on(self.node.cloud_set_stats_enabled(enabled))
+    }
+
+    /// 오늘까지 days 일의 알림 통계. tz_offset_min 은 이 기기의 UTC 와의 차이(분).
+    pub fn cloud_stats(&self, days: u32, tz_offset_min: i32) -> Result<StatsSummary> {
+        self.runtime.block_on(self.node.cloud_stats(days, tz_offset_min))
+    }
+
+    /// 계정에 올린 알림 통계를 모두 지운다.
+    pub fn cloud_delete_stats(&self) -> Result<()> {
+        self.runtime.block_on(self.node.cloud_delete_stats())
+    }
+
     pub fn icon(&self, hash: String) -> Result<Option<Vec<u8>>> {
         self.node.icon(&hash)
     }
