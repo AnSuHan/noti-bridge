@@ -1,5 +1,14 @@
 # noti-bridge 버전 기록
 
+## v0.0.6 (2026-12-26)
+
+사용자에게 보이는 변경 요약은 [CHANGELOG.md](../CHANGELOG.md) 에 있다.
+
+- 알림 통계(#5): `stats.rs`, 원본 기기가 캡처·지움 기록을 로컬(암호화)에 쌓아 10분마다·통계를 볼 때 Firestore `users/{uid}/apps|notifications|days` 에 올린다. 동의(`settings/stats`) 전에는 모으지 않는다. 계정 삭제·로그아웃 때 정리.
+- Play 심사 준비(#4): 계정 삭제 `Node::cloud_delete_account`(기기 목록·필터 삭제 후 `accounts:delete`, `CREDENTIAL_TOO_OLD_LOGIN_AGAIN` 안내), `QUERY_ALL_PACKAGES` 제거 후 `<queries>` 런처 인텐트와 알림 extras `android.appInfo` 로 이름·아이콘, 알림 접근 안내 문구와 방침 링크, 배터리 단계 `battery_prompt_skipped`.
+- 버전 0.0.6(Android versionCode 6). iOS `project.yml` 버전은 이전처럼 그대로 둔다.
+- 검증: `cargo test -p noti-bridge-core`, 데스크톱 UI 빌드. 실기기 확인(런처 없는 앱 이름·아이콘, 실제 Firebase 계정 삭제, 배터리 "나중에")은 아직이다.
+
 ## v0.0.5 (2026-12-16)
 
 사용자에게 보이는 변경 요약은 [CHANGELOG.md](../CHANGELOG.md) 에 있다.

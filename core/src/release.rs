@@ -15,6 +15,32 @@ struct Entry {
 
 const NOTES: &[Entry] = &[
     Entry {
+        version: "0.0.6",
+        date: "2026-12-26",
+        items: &[
+            (
+                "알림 통계(선택): 새 \"통계\" 탭에서 Firebase 저장에 동의하고 켜면 최근 7·30·90일 동안 받은 알림 수를 날짜별·시간대별·앱별·기기별로 봅니다. 알림 제목·본문은 올리지 않습니다.",
+                "Notification statistics (optional): in the new Statistics tab, agree to storage in Firebase and turn it on to see how many notifications you got over the last 7, 30 or 90 days, by day, hour, app and device. Notification titles and text are never uploaded.",
+            ),
+            (
+                "설정 > 계정에서 계정을 삭제할 수 있습니다. 계정과 계정에 저장된 기기 목록·필터·통계를 지웁니다.",
+                "You can delete your account in Settings > Account. This deletes the account and the device list, filters and statistics stored in it.",
+            ),
+            (
+                "알림 접근을 허용하기 전에 어떤 알림을 어디로 보내는지 안내하고, 시작 화면과 정보 탭에 개인정보 처리방침 링크를 두었습니다.",
+                "Before you allow notification access, the app explains what it reads and where it sends it, and the start screen and About tab link to the privacy policy.",
+            ),
+            (
+                "배터리 최적화 제외 단계를 \"나중에\"로 건너뛸 수 있습니다.",
+                "You can skip the battery optimization step with \"Later\".",
+            ),
+            (
+                "Android 앱이 설치된 앱 전체를 조회하던 권한을 쓰지 않습니다. 알림을 올린 앱의 이름·아이콘은 계속 보입니다.",
+                "The Android app no longer asks to see every installed app. Notifications still show the name and icon of the app that posted them.",
+            ),
+        ],
+    },
+    Entry {
         version: "0.0.5",
         date: "2026-12-16",
         items: &[
