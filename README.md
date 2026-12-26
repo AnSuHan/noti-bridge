@@ -2,7 +2,7 @@
 
 폰과 PC 사이에서 알림과 그 상태(도착, 갱신, 삭제, 액션)를 맞추는 앱입니다. 한쪽에서 지우면 양쪽에서 사라집니다.
 자체 서버 없이 iroh P2P 로 연결하며, 같은 망이면 직접, 다른 망이면 홀펀칭 또는 공개 릴레이 중계를 씁니다.
-프로토콜은 [docs/PROTOCOL.md](docs/PROTOCOL.md), 버전별 변경 사항은 [CHANGELOG.md](CHANGELOG.md)(자세한 개발 기록은 [docs/VERSIONS.md](docs/VERSIONS.md)), 개인정보 처리방침은 [docs/PRIVACY.md](docs/PRIVACY.md) 에 있습니다.
+프로토콜은 [docs/PROTOCOL.md](docs/PROTOCOL.md), 버전별 변경 사항은 [CHANGELOG.md](CHANGELOG.md)(자세한 개발 기록은 [docs/VERSIONS.md](docs/VERSIONS.md)), 개인정보 처리방침은 [ansuhan.github.io/noti-bridge/privacy](https://ansuhan.github.io/noti-bridge/privacy/ko/)(원문 사본 [docs/PRIVACY.md](docs/PRIVACY.md))에 있습니다.
 
 ## 구조
 
