@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Build
@@ -144,13 +145,13 @@ class NotiListenerService : NotificationListenerService() {
             CapturedNotification(
                 key = sbn.key,
                 appPkg = sbn.packageName,
-                appName = appLabel(sbn.packageName),
+                appName = appLabel(sbn),
                 title = title,
                 body = body,
                 actions = n.actions.orEmpty().mapIndexed { index, action ->
                     ActionInfo(index.toString(), action.title?.toString().orEmpty(), action.replyInput() != null)
                 },
-                iconPng = appIcon(sbn.packageName),
+                iconPng = appIcon(sbn),
                 bodyHidden = hiddenByOs,
                 ongoing = isMedia(n),
             ),
@@ -232,14 +233,31 @@ class NotiListenerService : NotificationListenerService() {
     private fun Notification.Action.replyInput(): RemoteInput? =
         remoteInputs?.firstOrNull { it.allowFreeFormInput }
 
-    private fun appLabel(pkg: String): String = runCatching {
-        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
-    }.getOrDefault(pkg)
+    /**
+     * 알림을 올린 앱의 정보. 매니페스트의 <queries> 로 런처 앱은 직접 조회되고, 보이지 않는 앱은
+     * Notification.Builder 가 알림에 넣어 두는 앱 정보("android.appInfo")를 쓴다.
+     */
+    private fun appInfo(sbn: StatusBarNotification): ApplicationInfo? =
+        runCatching { packageManager.getApplicationInfo(sbn.packageName, 0) }.getOrNull()
+            ?: runCatching {
+                val extras = sbn.notification.extras
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    extras.getParcelable(EXTRA_APP_INFO, ApplicationInfo::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    extras.getParcelable(EXTRA_APP_INFO)
+                }
+            }.getOrNull()?.takeIf { it.packageName == sbn.packageName }
 
-    private fun appIcon(pkg: String): ByteArray? {
+    private fun appLabel(sbn: StatusBarNotification): String = runCatching {
+        packageManager.getApplicationLabel(appInfo(sbn)!!).toString()
+    }.getOrDefault(sbn.packageName)
+
+    private fun appIcon(sbn: StatusBarNotification): ByteArray? {
+        val pkg = sbn.packageName
         icons.get(pkg)?.let { return it }
         return runCatching {
-            val drawable = packageManager.getApplicationIcon(pkg)
+            val drawable = packageManager.getApplicationIcon(appInfo(sbn)!!)
             val bitmap = Bitmap.createBitmap(ICON_SIZE, ICON_SIZE, Bitmap.Config.ARGB_8888)
             drawable.setBounds(0, 0, ICON_SIZE, ICON_SIZE)
             drawable.draw(Canvas(bitmap))
@@ -322,6 +340,8 @@ class NotiListenerService : NotificationListenerService() {
         const val TAG = "NotiListener"
         const val ICON_SIZE = 96
         const val ICON_CACHE_BYTES = 256 * 1024
+        /** Notification.EXTRA_BUILDER_APPLICATION_INFO 의 키(공개 상수가 아니다). */
+        const val EXTRA_APP_INFO = "android.appInfo"
         /** 대화형·목록형 알림에서 본문으로 가져올 최근 메시지 수. */
         const val MAX_MESSAGES = 3
         private val GENERIC = listOf(
