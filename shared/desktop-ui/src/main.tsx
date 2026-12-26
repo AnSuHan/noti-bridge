@@ -603,6 +603,8 @@ function Account({ state, onError }: { state: State; onError: (m: string) => voi
   const [googleSecret, setGoogleSecret] = useState("");
   const [githubId, setGithubId] = useState("");
   const [busy, setBusy] = useState(false);
+  // 계정 삭제는 되돌릴 수 없어 한 번 더 확인한다(창 대화 상자 대신 화면 안에서).
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const run = (cmd: string, args?: Record<string, unknown>, done?: () => void) => {
     setBusy(true);
     invoke(cmd, args)
@@ -680,7 +682,33 @@ function Account({ state, onError }: { state: State; onError: (m: string) => voi
             <button className="quiet" disabled={busy} onClick={() => run("cloud_sign_out")}>
               {t.signOut}
             </button>
+            {!confirmDelete && (
+              <button className="quiet" disabled={busy} onClick={() => setConfirmDelete(true)}>
+                {t.deleteAccount}
+              </button>
+            )}
           </div>
+          {confirmDelete && (
+            <div className="card">
+              <p>{t.deleteAccountWarning}</p>
+              <div className="row">
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    run("cloud_delete_account", undefined, () => {
+                      setConfirmDelete(false);
+                      onError(t.deleteAccountDone);
+                    })
+                  }
+                >
+                  {busy ? t.working : t.deleteAccountConfirm}
+                </button>
+                <button className="quiet" disabled={busy} onClick={() => setConfirmDelete(false)}>
+                  {t.cancel}
+                </button>
+              </div>
+            </div>
+          )}
         </>
       ) : !cloud.configured ? (
         <>
@@ -797,6 +825,11 @@ function Settings({ state, onError }: { state: State; onError: (m: string) => vo
   );
 }
 
+/** 개인정보 처리방침(ansuhan.github.io). 앱 언어가 한국어면 한국어 판을 연다. */
+function privacyUrl(language: string): string {
+  return language.startsWith("ko") ? "https://ansuhan.github.io/noti-bridge/privacy/ko/" : "https://ansuhan.github.io/noti-bridge/privacy/";
+}
+
 function About({ state }: { state: State }) {
   const { t } = useT();
   const [notes, setNotes] = useState<ReleaseNote[]>([]);
@@ -808,6 +841,17 @@ function About({ state }: { state: State }) {
       <h2>
         noti-bridge {t.version} {state.version}
       </h2>
+      <p>
+        <a
+          href="#"
+          onClick={(e) => {
+            e.preventDefault();
+            invoke("open_url", { url: privacyUrl(state.language) });
+          }}
+        >
+          {t.privacyPolicy}
+        </a>
+      </p>
       <h2>{t.releaseNotes}</h2>
       {notes.map((n) => (
         <article className="card" key={n.version}>

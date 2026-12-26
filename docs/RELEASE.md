@@ -57,7 +57,7 @@ keytool -genkeypair -v -keystore noti-bridge-upload.jks -keyalg RSA -keysize 204
 1. Play Console 개발자 계정(등록비, 본인 확인).
 2. **targetSdk**: Play 는 2026-08-31 부터 새 앱·업데이트에 Android 16(API 36) 이상을 요구해서, `compileSdk`·`targetSdk` 를 36 으로 올려 두었습니다. 폰에서 한 번 동작을 확인하세요.
 3. `ash-update release android` → 업로드 키로 서명한 AAB 를 만들고 Play Console 에서 할 단계를 돌려줍니다. 앱 만들기 → 내부 테스트에 그 AAB 업로드.
-4. 앱 콘텐츠 신고: 개인정보처리방침 URL(`docs/PRIVACY.md`), 데이터 보안, 그리고 이 앱이 쓰는 민감한 권한 신고 — `QUERY_ALL_PACKAGES`(모든 앱 조회), `FOREGROUND_SERVICE_SPECIAL_USE`(특수 용도 포그라운드 서비스), 알림 접근(NotificationListenerService), 배터리 최적화 예외 요청.
+4. 앱 콘텐츠 신고: 개인정보처리방침 URL `https://ansuhan.github.io/noti-bridge/privacy/`, 계정 삭제 URL `https://ansuhan.github.io/noti-bridge/account-deletion/`, 데이터 보안, 그리고 민감한 권한 신고 — `FOREGROUND_SERVICE_SPECIAL_USE`(특수 용도 포그라운드 서비스, 시연 영상 필요). 알림 접근(NotificationListenerService)과 배터리 최적화 예외 요청은 별도 양식이 없지만 심사에서 볼 수 있습니다. 모든 앱 조회(`QUERY_ALL_PACKAGES`)는 쓰지 않습니다(런처 앱만 `<queries>` 로 조회).
 5. 개인 개발자 계정은 프로덕션 전에 비공개 테스트(테스터 12명 이상, 14일 이상).
 6. 서비스 계정: Google Cloud 프로젝트에서 Google Play Android Developer API 를 켜고 서비스 계정 JSON 키를 받아, Play Console > 사용자 및 권한에서 그 이메일을 초대(릴리스 관리 권한).
    - 로컬: `ash-update keys noti-bridge set play <키.json>`

@@ -197,6 +197,11 @@ impl NotiBridgeNode {
         self.runtime.block_on(self.node.cloud_sign_out())
     }
 
+    /// 계정과 계정에 저장된 데이터를 지운다. 네트워크를 쓰므로 UI 스레드가 아닌 곳에서 부른다.
+    pub fn cloud_delete_account(&self) -> Result<()> {
+        self.runtime.block_on(self.node.cloud_delete_account())
+    }
+
     pub fn cloud_sync(&self) -> Result<()> {
         self.runtime.block_on(self.node.cloud_sync())
     }

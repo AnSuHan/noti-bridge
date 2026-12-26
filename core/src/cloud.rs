@@ -223,6 +223,10 @@ fn auth_message(code: &str) -> String {
             "이 이메일은 다른 로그인 방법으로 이미 가입돼 있습니다. 처음 가입한 방법으로 로그인해 주세요.",
             "This email is already registered with another sign-in method. Please use that method.",
         ),
+        "CREDENTIAL_TOO_OLD_LOGIN_AGAIN" => tr(
+            "보안을 위해 로그아웃 후 다시 로그인한 뒤 계정 삭제를 한 번 더 눌러 주세요. 저장된 기기 목록과 필터는 이미 지웠습니다.",
+            "For security, sign out, sign in again and press Delete account once more. Your device list and filters are already deleted.",
+        ),
         "RESET_PASSWORD_EXCEED_LIMIT" => tr(
             "비밀번호 재설정 메일을 너무 많이 요청했습니다. 잠시 후 다시 해 주세요.",
             "Too many password reset requests. Try again later.",
@@ -384,15 +388,36 @@ impl CloudClient {
         self.put_doc(config, session, &path, fields).await
     }
 
-    pub async fn delete_device(&self, config: &CloudConfig, session: &Session, device_id: &str) -> Result<()> {
-        let path = format!("users/{}/devices/{device_id}", session.uid);
+    /// 문서 하나를 지운다. 없는 문서를 지워도 성공이다(Firestore 동작).
+    async fn delete_doc(&self, config: &CloudConfig, session: &Session, path: &str) -> Result<()> {
         let resp = self
             .http
-            .delete(config.doc_url(&path))
+            .delete(config.doc_url(path))
             .bearer_auth(&session.id_token)
             .send()
             .await
             .map_err(network)?;
+        read_json(resp).await.map(|_| ())
+    }
+
+    pub async fn delete_device(&self, config: &CloudConfig, session: &Session, device_id: &str) -> Result<()> {
+        let path = format!("users/{}/devices/{device_id}", session.uid);
+        self.delete_doc(config, session, &path).await
+    }
+
+    /// 계정에 저장된 데이터(기기 목록 전부, 필터)를 지운다. 계정 삭제 전에 부른다.
+    pub async fn delete_account_data(&self, config: &CloudConfig, session: &Session) -> Result<()> {
+        for device in self.devices(config, session).await? {
+            self.delete_device(config, session, &device.device_id).await?;
+        }
+        let filters = format!("users/{}/settings/filters", session.uid);
+        self.delete_doc(config, session, &filters).await
+    }
+
+    /// Firebase Authentication 계정을 지운다. 오래전에 로그인했으면 CREDENTIAL_TOO_OLD_LOGIN_AGAIN 이 온다.
+    pub async fn delete_account(&self, config: &CloudConfig, session: &Session) -> Result<()> {
+        let body = json!({ "idToken": session.id_token });
+        let resp = self.http.post(config.auth_url("accounts:delete")).json(&body).send().await.map_err(network)?;
         read_json(resp).await.map(|_| ())
     }
 

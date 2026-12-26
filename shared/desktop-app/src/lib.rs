@@ -204,6 +204,7 @@ pub fn run(platform: impl DesktopPlatform, context: tauri::Context, plugins: imp
             commands::cloud_set_config,
             commands::cloud_sign_in,
             commands::cloud_sign_out,
+            commands::cloud_delete_account,
             commands::cloud_sync,
             commands::cloud_devices,
         ])

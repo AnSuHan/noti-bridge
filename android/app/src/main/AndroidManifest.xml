@@ -12,9 +12,18 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.CAMERA" />
-    <uses-permission
-        android:name="android.permission.QUERY_ALL_PACKAGES"
-        tools:ignore="QueryAllPackagesPermission" />
+
+    <!--
+      알림을 올린 앱의 이름·아이콘을 보여 주려면 그 앱이 보여야 한다. Play 는 모든 앱 조회(QUERY_ALL_PACKAGES)를
+      앱 목록이 핵심 기능인 앱에만 허용하므로, 런처 아이콘이 있는 앱만 보이게 좁힌다. 런처가 없는 앱은
+      알림에 실려 오는 앱 정보로 이름·아이콘을 얻는다(NotiListenerService.appInfo).
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <application
         android:name=".NotiBridgeApp"

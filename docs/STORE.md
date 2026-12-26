@@ -36,9 +36,9 @@ oti-bridge.msix -reportoutputpath report.xml` (관리자 권한).
 
 ### 속성
 - 범주: 생산성 (보조 범주: 유틸리티 및 도구)
-- 개인정보 처리방침 URL: `https://github.com/AnSuHan/noti-bridge/blob/main/docs/PRIVACY.md`
-  (다른 앱의 알림을 읽으므로 필수입니다. GitHub Pages 를 켜면 그 주소로 바꿔도 됩니다.)
-- 지원 연락처: 개발자 이메일 또는 `https://github.com/AnSuHan/noti-bridge/issues`
+- 개인정보 처리방침 URL: `https://ansuhan.github.io/noti-bridge/privacy/` (한국어 판 `…/privacy/ko/`)
+  (다른 앱의 알림을 읽으므로 필수입니다.)
+- 지원 연락처: 개발자 이메일 또는 `https://ansuhan.github.io/noti-bridge/support/`
 - 제품 선언: "이 앱은 사용자의 개인 정보에 액세스합니다" 체크(알림 내용)
 
 ### 연령 등급 (IARC 설문)
