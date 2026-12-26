@@ -3,6 +3,7 @@ package com.notibridge.app.ui
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
@@ -255,6 +256,14 @@ private fun Onboarding(listenerOn: Boolean, onListener: () -> Unit, onBattery: (
             if (!listenerOn) {
                 Text(stringResource(R.string.onboarding_listener))
                 Button(onClick = onListener) { Text(stringResource(R.string.onboarding_listener_button)) }
+                // 스토어 밖에서 받은 APK 는 Android 13 부터 알림 접근 스위치가 '제한된 설정'으로 잠긴다.
+                // 사용자가 앱 정보 화면의 메뉴에서 풀어야 하므로, 그 방법과 앱 정보로 가는 버튼을 보여 준다.
+                if (remember { mayRestrictListener(context) }) {
+                    Text(stringResource(R.string.onboarding_restricted), style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { openAppDetails(context) }) {
+                        Text(stringResource(R.string.onboarding_restricted_button))
+                    }
+                }
                 TextButton(onClick = { openPrivacyPolicy(context) }) { Text(stringResource(R.string.privacy_policy)) }
             } else {
                 Text(stringResource(R.string.onboarding_battery))
@@ -1126,6 +1135,26 @@ private fun AboutTab() {
 private const val KEY_BATTERY_SKIPPED = "battery_prompt_skipped"
 
 /** 개인정보 처리방침(ansuhan.github.io)을 브라우저로 연다. 앱 언어가 한국어면 한국어 판. */
+/**
+ * 이 설치본에서 알림 접근이 '제한된 설정'으로 잠길 수 있는지. Android 13 부터 브라우저·파일 앱 등 스토어가 아닌
+ * 경로로 설치한 앱은 알림 접근 같은 민감한 설정을 바로 켤 수 없다. 스토어 설치와 adb·개발 도구 설치(UNSPECIFIED)는 해당 없다.
+ */
+private fun mayRestrictListener(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+    val source = runCatching { context.packageManager.getInstallSourceInfo(context.packageName).packageSource }
+        .getOrDefault(PackageInstaller.PACKAGE_SOURCE_UNSPECIFIED)
+    return source != PackageInstaller.PACKAGE_SOURCE_STORE && source != PackageInstaller.PACKAGE_SOURCE_UNSPECIFIED
+}
+
+/** 이 앱의 앱 정보 화면. 오른쪽 위 메뉴에 '제한된 설정 허용'이 있다. */
+private fun openAppDetails(context: Context) {
+    runCatching {
+        context.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")),
+        )
+    }
+}
+
 private fun openPrivacyPolicy(context: Context) {
     val url = if (Locales.effective(context) == "ko") {
         "https://ansuhan.github.io/noti-bridge/privacy/ko/"
