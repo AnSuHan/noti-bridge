@@ -1,10 +1,46 @@
 rules_version = '2';
 // noti-bridge 계정 저장소 규칙. 로그인한 사용자는 자기 users/{uid} 아래만 읽고 쓸 수 있다.
-// 알림 내용은 저장하지 않는다. 기기 목록(devices)과 필터(settings/filters)만 둔다.
+// 알림 제목·본문은 저장하지 않는다. 기기 목록(devices), 설정(settings/filters, settings/stats),
+// 그리고 사용자가 통계를 켠 경우 알림 메타데이터(apps, notifications, days)만 둔다.
+// 통계 문서는 정해 둔 필드만 받아, 실수로라도 알림 내용이 올라가지 않게 한다.
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /users/{uid}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+    function owner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function only(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    match /users/{uid} {
+      match /devices/{deviceId} {
+        allow read, write: if owner(uid);
+      }
+
+      match /settings/{name} {
+        allow read, write: if owner(uid);
+      }
+
+      // 앱 하나(계정 안에서 앱별로 정규화).
+      match /apps/{appId} {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid)
+          && only(['pkg', 'name', 'firstSeenAt', 'lastSeenAt', 'posted', 'removed', 'expired']);
+      }
+
+      // 알림 한 건의 메타데이터. appId 로 apps 를 가리킨다.
+      match /notifications/{noteId} {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid)
+          && only(['appId', 'deviceId', 'postedAt', 'removedAt', 'removal', 'ongoing', 'bodyHidden', 'expireAt']);
+      }
+
+      // UTC 하루 집계. apps.{appId}.{p,r,e}.hHH, devices.{deviceId}.p.hHH 에 개수만 담는다.
+      match /days/{day} {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid) && only(['date', 'posted', 'apps', 'devices']);
+      }
     }
   }
 }

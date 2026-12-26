@@ -15,7 +15,7 @@
     <string name="tab_about">About</string>
 
     <string name="onboarding_title">Get started</string>
-    <string name="onboarding_listener">Step 1: noti-bridge reads your phone\'s notifications (app name, title, text and buttons) and sends them only to the PC you paired, end-to-end encrypted. Nothing goes to the developer or any server, and banking and authenticator apps have their text hidden by default. Allow notification access to continue.</string>
+    <string name="onboarding_listener">Step 1: noti-bridge reads your phone\'s notifications (app name, title, text and buttons) and sends them only to the PC you paired, end-to-end encrypted. Notification content never goes to the developer or any server (only if you agree to statistics in the Stats tab, the app and time of each notification are saved to your account), and banking and authenticator apps have their text hidden by default. Allow notification access to continue.</string>
     <string name="onboarding_listener_button">Allow notification access</string>
     <string name="onboarding_battery">Step 2: noti-bridge has no server, so it keeps a direct connection to your PC. Exclude it from battery optimization so the connection stays up while the phone sleeps. You can skip this; notifications may then arrive late.</string>
     <string name="onboarding_battery_later">Later</string>
@@ -58,7 +58,7 @@
     <string name="policy_block">Block</string>
 
     <string name="account">Account</string>
-    <string name="account_hint">Devices signed in to the same account share the device list and filters. Notification contents are never uploaded.</string>
+    <string name="account_hint">Devices signed in to the same account share the device list and filters. Notification titles and text are never uploaded. If you turn on statistics in the Stats tab, the app and time of each notification are saved.</string>
     <string name="firebase_not_configured">Account sign-in is not included in this build. Everything else works without signing in.</string>
     <string name="api_key">Web API key</string>
     <string name="project_id">Project ID</string>
@@ -70,7 +70,7 @@
     <string name="sign_out">Sign out</string>
     <string name="delete_account">Delete account</string>
     <string name="delete_account_title">Delete your account?</string>
-    <string name="delete_account_message">This deletes your account and the device list and filters stored in it. It cannot be undone. Notifications and pairings on this phone stay.</string>
+    <string name="delete_account_message">This deletes your account and the device list, filters and notification statistics stored in it. It cannot be undone. Notifications and pairings on this phone stay.</string>
     <string name="delete_account_confirm">Delete permanently</string>
     <string name="sync_now">Sync now</string>
     <string name="signed_in_as">Signed in as %1$s</string>
@@ -118,4 +118,29 @@
     <string name="forgot_password">Reset password</string>
     <string name="reset_sent">Sent a password reset email to %1$s.</string>
     <string name="enter_email_first">Enter your email first.</string>
+
+    <!-- 알림 통계 -->
+    <string name="tab_stats">Stats</string>
+    <string name="stats_title">Notification statistics</string>
+    <string name="stats_sign_in">Sign in under Settings &gt; Account to collect and view notification statistics.</string>
+    <string name="stats_disclosure">When statistics are on, devices signed in to this account save, for each notification they receive, the app name and package, when it arrived, when and how it was removed, and which device got it, to your account (Google Firebase). Notification titles and text are not saved. This applies to every device on the account, and you can turn it off or delete the saved statistics at any time.</string>
+    <string name="stats_enable">Agree and turn on</string>
+    <string name="stats_disable">Turn off statistics</string>
+    <string name="stats_delete">Delete saved statistics</string>
+    <string name="stats_delete_message">This deletes all notification statistics saved in your account. It cannot be undone. The on/off setting stays as it is.</string>
+    <string name="stats_delete_confirm">Delete statistics permanently</string>
+    <string name="stats_days">%1$d days</string>
+    <string name="stats_posted">Received</string>
+    <string name="stats_per_day">Per day</string>
+    <string name="stats_removed">Removed</string>
+    <string name="stats_expired">Timed out</string>
+    <string name="stats_pending">%1$d records on this phone are not uploaded yet. They will be uploaded when online.</string>
+    <string name="stats_empty">No notifications were collected in this period. Statistics start from notifications received after you turn them on.</string>
+    <string name="stats_hint">Collected by the devices that read notifications (Android phone, Store version of Windows). Dates and times are in this phone\'s time zone.</string>
+    <string name="stats_by_day">By day</string>
+    <string name="stats_by_hour">By hour</string>
+    <string name="stats_by_app">By app</string>
+    <string name="stats_by_device">By device</string>
+    <string name="stats_app_detail">Removed %1$d · busiest %2$d:00</string>
+    <string name="stats_unknown_device">Signed-out device</string>
 </resources>

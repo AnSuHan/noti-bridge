@@ -1,10 +1,14 @@
 //! Firebase 계정(이메일·Google·GitHub 로그인)과 Firestore 저장. 공식 REST API 를 직접 부른다.
 //!
-//! 계정에는 알림 내용을 올리지 않는다. 올리는 것은 기기 목록(이름·플랫폼·버전)과 필터 목록뿐이다.
+//! 계정에는 알림 제목·본문을 올리지 않는다. 올리는 것은 기기 목록(이름·플랫폼·버전), 필터 목록,
+//! 그리고 사용자가 통계를 켠 경우 알림 메타데이터(앱·시각·지운 방식, stats.rs 참고)다.
 //! Firestore 경로:
 //! - `users/{uid}/devices/{device_id}`: name, platform, version, updatedAt
 //! - `users/{uid}/settings/filters`: items[{kind, pattern, label}], updatedAt
+//! - `users/{uid}/settings/stats`: enabled, updatedAt
+//! - `users/{uid}/apps`, `users/{uid}/notifications`, `users/{uid}/days`: 알림 통계(stats.rs)
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -131,6 +135,19 @@ impl CloudConfig {
         };
         format!("{base}/v1/projects/{}/databases/(default)/documents/{path}", self.project_id)
     }
+
+    /// commit·batchGet 에 쓰는 문서 전체 이름.
+    pub fn doc_name(&self, path: &str) -> String {
+        format!("projects/{}/databases/(default)/documents/{path}", self.project_id)
+    }
+
+    fn database_url(&self, method: &str) -> String {
+        let base = match &self.firestore_emulator {
+            Some(host) => format!("http://{host}"),
+            None => "https://firestore.googleapis.com".to_owned(),
+        };
+        format!("{base}/v1/projects/{}/databases/(default)/documents:{method}", self.project_id)
+    }
 }
 
 fn password_provider() -> String {
@@ -162,6 +179,18 @@ pub struct RemoteDevice {
     pub version: String,
     pub updated_at: i64,
 }
+
+/// 계정의 통계 설정. 더 최근에 바꾼 쪽이 이긴다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RemoteStatsSetting {
+    pub enabled: bool,
+    pub updated_at: i64,
+}
+
+/// 통계 데이터가 들어 있는 컬렉션. 계정 삭제와 통계 지우기에서 모두 지운다.
+pub const STATS_COLLECTIONS: &[&str] = &["notifications", "days", "apps"];
+/// commit 하나에 넣는 최대 쓰기 수(Firestore 한도 500).
+const MAX_WRITES: usize = 450;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteFilters {
@@ -224,8 +253,8 @@ fn auth_message(code: &str) -> String {
             "This email is already registered with another sign-in method. Please use that method.",
         ),
         "CREDENTIAL_TOO_OLD_LOGIN_AGAIN" => tr(
-            "보안을 위해 로그아웃 후 다시 로그인한 뒤 계정 삭제를 한 번 더 눌러 주세요. 저장된 기기 목록과 필터는 이미 지웠습니다.",
-            "For security, sign out, sign in again and press Delete account once more. Your device list and filters are already deleted.",
+            "보안을 위해 로그아웃 후 다시 로그인한 뒤 계정 삭제를 한 번 더 눌러 주세요. 저장된 기기 목록, 필터, 알림 통계는 이미 지웠습니다.",
+            "For security, sign out, sign in again and press Delete account once more. Your device list, filters and notification statistics are already deleted.",
         ),
         "RESET_PASSWORD_EXCEED_LIMIT" => tr(
             "비밀번호 재설정 메일을 너무 많이 요청했습니다. 잠시 후 다시 해 주세요.",
@@ -405,13 +434,176 @@ impl CloudClient {
         self.delete_doc(config, session, &path).await
     }
 
-    /// 계정에 저장된 데이터(기기 목록 전부, 필터)를 지운다. 계정 삭제 전에 부른다.
+    /// 계정에 저장된 데이터(기기 목록 전부, 필터, 알림 통계)를 지운다. 계정 삭제 전에 부른다.
     pub async fn delete_account_data(&self, config: &CloudConfig, session: &Session) -> Result<()> {
+        self.delete_stats_data(config, session).await?;
         for device in self.devices(config, session).await? {
             self.delete_device(config, session, &device.device_id).await?;
         }
         let filters = format!("users/{}/settings/filters", session.uid);
-        self.delete_doc(config, session, &filters).await
+        self.delete_doc(config, session, &filters).await?;
+        let stats = format!("users/{}/settings/stats", session.uid);
+        self.delete_doc(config, session, &stats).await
+    }
+
+    /// 여러 쓰기를 한 번에(원자적으로) 적용한다. writes 는 Firestore REST Write 형식이다.
+    pub async fn commit(&self, config: &CloudConfig, session: &Session, writes: Vec<Value>) -> Result<()> {
+        if writes.is_empty() {
+            return Ok(());
+        }
+        let resp = self
+            .http
+            .post(config.database_url("commit"))
+            .bearer_auth(&session.id_token)
+            .json(&json!({ "writes": writes }))
+            .send()
+            .await
+            .map_err(network)?;
+        read_json(resp).await.map(|_| ())
+    }
+
+    /// 컬렉션의 문서 이름을 모두 읽는다. 없는 필드(nameOnly)만 달라고 해서 필드는 받지 않는다.
+    async fn list_names(&self, config: &CloudConfig, session: &Session, collection: &str) -> Result<Vec<String>> {
+        let mut names = Vec::new();
+        let mut page = String::new();
+        loop {
+            let mut url = format!("{}?pageSize=300&mask.fieldPaths=nameOnly", config.doc_url(collection));
+            if !page.is_empty() {
+                url.push_str(&format!("&pageToken={page}"));
+            }
+            let resp = self.http.get(url).bearer_auth(&session.id_token).send().await.map_err(network)?;
+            if resp.status() == reqwest::StatusCode::NOT_FOUND {
+                return Ok(names);
+            }
+            let v = read_json(resp).await?;
+            for doc in v["documents"].as_array().into_iter().flatten() {
+                names.extend(doc["name"].as_str().map(str::to_owned));
+            }
+            match v["nextPageToken"].as_str().filter(|t| !t.is_empty()) {
+                Some(token) => page = percent_encoding::utf8_percent_encode(token, percent_encoding::NON_ALPHANUMERIC).to_string(),
+                None => return Ok(names),
+            }
+        }
+    }
+
+    /// 컬렉션의 문서를 필드까지 모두 읽는다.
+    async fn list_docs(&self, config: &CloudConfig, session: &Session, collection: &str) -> Result<Vec<Value>> {
+        let mut docs = Vec::new();
+        let mut page = String::new();
+        loop {
+            let mut url = format!("{}?pageSize=300", config.doc_url(collection));
+            if !page.is_empty() {
+                url.push_str(&format!("&pageToken={page}"));
+            }
+            let resp = self.http.get(url).bearer_auth(&session.id_token).send().await.map_err(network)?;
+            if resp.status() == reqwest::StatusCode::NOT_FOUND {
+                return Ok(docs);
+            }
+            let v = read_json(resp).await?;
+            docs.extend(v["documents"].as_array().cloned().unwrap_or_default());
+            match v["nextPageToken"].as_str().filter(|t| !t.is_empty()) {
+                Some(token) => page = percent_encoding::utf8_percent_encode(token, percent_encoding::NON_ALPHANUMERIC).to_string(),
+                None => return Ok(docs),
+            }
+        }
+    }
+
+    /// 경로("users/{uid}/days/2026-12-26" 등)로 문서 여럿을 읽는다. 없는 문서는 빠진다.
+    pub async fn batch_get(&self, config: &CloudConfig, session: &Session, paths: &[String]) -> Result<Vec<Value>> {
+        if paths.is_empty() {
+            return Ok(vec![]);
+        }
+        let names: Vec<String> = paths.iter().map(|p| config.doc_name(p)).collect();
+        let resp = self
+            .http
+            .post(config.database_url("batchGet"))
+            .bearer_auth(&session.id_token)
+            .json(&json!({ "documents": names }))
+            .send()
+            .await
+            .map_err(network)?;
+        let v = read_json(resp).await?;
+        Ok(v.as_array().into_iter().flatten().filter_map(|r| r.get("found").cloned()).collect())
+    }
+
+    /// 알림 통계(알림 기록, 하루 집계, 앱 목록)를 모두 지운다.
+    pub async fn delete_stats_data(&self, config: &CloudConfig, session: &Session) -> Result<()> {
+        for collection in STATS_COLLECTIONS {
+            let names = self.list_names(config, session, &format!("users/{}/{collection}", session.uid)).await?;
+            for chunk in names.chunks(MAX_WRITES) {
+                let writes = chunk.iter().map(|name| json!({ "delete": name })).collect();
+                self.commit(config, session, writes).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// 보존 기간(stats::NOTE_TTL_MS)이 지난 알림 한 건 기록을 지운다. Firestore TTL 정책이 없어도 지워지게 한다.
+    /// 한 번에 최대 limit 개. 지운 개수를 돌려준다.
+    pub async fn delete_old_notes(&self, config: &CloudConfig, session: &Session, cutoff: i64, limit: usize) -> Result<usize> {
+        let parent = config.doc_url(&format!("users/{}", session.uid));
+        let query = json!({ "structuredQuery": {
+            "from": [{ "collectionId": "notifications" }],
+            "where": { "fieldFilter": {
+                "field": { "fieldPath": "postedAt" },
+                "op": "LESS_THAN",
+                "value": { "integerValue": cutoff.to_string() },
+            }},
+            "select": { "fields": [{ "fieldPath": "postedAt" }] },
+            "limit": limit,
+        }});
+        let resp = self
+            .http
+            .post(format!("{parent}:runQuery"))
+            .bearer_auth(&session.id_token)
+            .json(&query)
+            .send()
+            .await
+            .map_err(network)?;
+        let v = read_json(resp).await?;
+        let names: Vec<String> = v
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r["document"]["name"].as_str().map(str::to_owned))
+            .collect();
+        for chunk in names.chunks(MAX_WRITES) {
+            self.commit(config, session, chunk.iter().map(|name| json!({ "delete": name })).collect()).await?;
+        }
+        Ok(names.len())
+    }
+
+    /// 계정의 앱 목록: appId -> (패키지, 이름).
+    pub async fn stats_apps(&self, config: &CloudConfig, session: &Session) -> Result<HashMap<String, (String, String)>> {
+        let docs = self.list_docs(config, session, &format!("users/{}/apps", session.uid)).await?;
+        Ok(docs
+            .iter()
+            .filter_map(|doc| {
+                let id = doc["name"].as_str()?.rsplit('/').next()?.to_owned();
+                let fields = &doc["fields"];
+                Some((id, (str_field(fields, "pkg"), str_field(fields, "name"))))
+            })
+            .collect())
+    }
+
+    pub async fn stats_setting(&self, config: &CloudConfig, session: &Session) -> Result<Option<RemoteStatsSetting>> {
+        let path = format!("users/{}/settings/stats", session.uid);
+        Ok(self.get_doc(config, session, &path).await?.map(|doc| {
+            let fields = &doc["fields"];
+            RemoteStatsSetting {
+                enabled: fields["enabled"]["booleanValue"].as_bool().unwrap_or(false),
+                updated_at: int_field(fields, "updatedAt"),
+            }
+        }))
+    }
+
+    pub async fn put_stats_setting(&self, config: &CloudConfig, session: &Session, setting: RemoteStatsSetting) -> Result<()> {
+        let path = format!("users/{}/settings/stats", session.uid);
+        let fields = json!({
+            "enabled": { "booleanValue": setting.enabled },
+            "updatedAt": { "integerValue": setting.updated_at.to_string() },
+        });
+        self.put_doc(config, session, &path, fields).await
     }
 
     /// Firebase Authentication 계정을 지운다. 오래전에 로그인했으면 CREDENTIAL_TOO_OLD_LOGIN_AGAIN 이 온다.

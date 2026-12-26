@@ -133,6 +133,7 @@ pub struct CloudDto {
     last_sync: i64,
     google_available: bool,
     github_available: bool,
+    stats_enabled: bool,
 }
 
 impl From<CloudStatus> for CloudDto {
@@ -146,6 +147,7 @@ impl From<CloudStatus> for CloudDto {
             last_sync: c.last_sync,
             google_available: c.google_available,
             github_available: c.github_available,
+            stats_enabled: c.stats_enabled,
         }
     }
 }
@@ -509,7 +511,7 @@ pub async fn cloud_sign_out(bridge: BridgeState<'_>) -> Result<(), String> {
     node(&bridge)?.cloud_sign_out().await.map_err(err)
 }
 
-/// 계정과 계정에 저장된 기기 목록·필터를 지운다. 확인은 UI 에서 받는다.
+/// 계정과 계정에 저장된 기기 목록·필터·알림 통계를 지운다. 확인은 UI 에서 받는다.
 #[tauri::command]
 pub async fn cloud_delete_account(bridge: BridgeState<'_>) -> Result<(), String> {
     node(&bridge)?.cloud_delete_account().await.map_err(err)
@@ -546,4 +548,26 @@ pub async fn cloud_devices(bridge: BridgeState<'_>) -> Result<Vec<CloudDeviceDto
             paired: d.paired,
         })
         .collect())
+}
+
+/// 이 계정의 알림 통계 수집을 켜거나 끈다. 켜기 전 안내와 동의는 UI 에서 받는다.
+#[tauri::command]
+pub async fn cloud_set_stats_enabled(bridge: BridgeState<'_>, enabled: bool) -> Result<(), String> {
+    node(&bridge)?.cloud_set_stats_enabled(enabled).await.map_err(err)
+}
+
+/// 오늘까지 days 일의 알림 통계. tz_offset_min 은 화면(WebView)이 아는 UTC 와의 차이(분).
+#[tauri::command]
+pub async fn cloud_stats(
+    bridge: BridgeState<'_>,
+    days: u32,
+    tz_offset_min: i32,
+) -> Result<noti_bridge_core::StatsSummary, String> {
+    node(&bridge)?.cloud_stats(days, tz_offset_min).await.map_err(err)
+}
+
+/// 계정에 올린 알림 통계를 모두 지운다. 확인은 UI 에서 받는다.
+#[tauri::command]
+pub async fn cloud_delete_stats(bridge: BridgeState<'_>) -> Result<(), String> {
+    node(&bridge)?.cloud_delete_stats().await.map_err(err)
 }

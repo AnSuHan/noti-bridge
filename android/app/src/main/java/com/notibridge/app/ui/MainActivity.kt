@@ -21,7 +21,12 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -61,6 +66,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -92,6 +99,7 @@ import com.notibridge.core.NotificationFilter
 import com.notibridge.core.NotificationRecord
 import com.notibridge.core.PeerInfo
 import com.notibridge.core.ReleaseNote
+import com.notibridge.core.StatsSummary
 import com.notibridge.core.inviteUri
 import com.notibridge.core.releaseNotes
 import androidx.credentials.CredentialManager
@@ -158,6 +166,7 @@ class MainActivity : ComponentActivity() {
 private enum class Tab(val label: Int) {
     NOTIFICATIONS(R.string.tab_notifications),
     DEVICES(R.string.tab_devices),
+    STATS(R.string.tab_stats),
     SETTINGS(R.string.tab_settings),
     ABOUT(R.string.tab_about),
 }
@@ -225,6 +234,7 @@ private fun Root(onLanguage: (String) -> Unit) {
             when (tab) {
                 Tab.NOTIFICATIONS -> NotificationsTab(revision)
                 Tab.DEVICES -> DevicesTab(revision)
+                Tab.STATS -> StatsTab(revision)
                 Tab.SETTINGS -> SettingsTab(revision, onLanguage)
                 Tab.ABOUT -> AboutTab()
             }
@@ -889,6 +899,201 @@ private fun AccountSection(status: CloudStatus, run: (() -> Unit) -> Unit) {
             }
         }
         notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+
+/** 막대 그래프. 값이 0 이면 막대를 그리지 않는다. */
+@Composable
+private fun BarChart(values: List<Long>, labels: List<String>) {
+    val max = (values.maxOrNull() ?: 0L).coerceAtLeast(1L)
+    Column {
+        Row(Modifier.fillMaxWidth().height(96.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
+            values.forEach { v ->
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
+                    if (v > 0) {
+                        val fraction = (v.toFloat() / max).coerceAtLeast(0.03f)
+                        Box(
+                            Modifier.fillMaxWidth().fillMaxHeight(fraction)
+                                .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                                .background(MaterialTheme.colorScheme.primary),
+                        )
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            labels.forEach { Text(it, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
+        }
+    }
+}
+
+@Composable
+private fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
+    Card(modifier) {
+        Column(Modifier.padding(10.dp)) {
+            Text(label, style = MaterialTheme.typography.bodySmall)
+            Text(value, style = MaterialTheme.typography.titleLarge)
+        }
+    }
+}
+
+/** 알림 통계. 계정에 로그인하고 Firebase 저장에 동의(통계 켜기)한 뒤에만 기록을 읽어 보여 준다. */
+@Composable
+private fun StatsTab(revision: Long) {
+    val context = LocalContext.current
+    val app = remember { NotiBridgeApp.of(context) }
+    val scope = rememberCoroutineScope()
+    var cloud by remember { mutableStateOf<CloudStatus?>(null) }
+    var days by rememberSaveable { mutableStateOf(7) }
+    var stats by remember { mutableStateOf<StatsSummary?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var reload by remember { mutableStateOf(0) }
+    LaunchedEffect(revision) { cloud = withContext(Dispatchers.IO) { runCatching { app.node().cloudStatus() }.getOrNull() } }
+    val ready = cloud?.signedIn == true && cloud?.statsEnabled == true
+    LaunchedEffect(ready, days, reload) {
+        if (!ready) return@LaunchedEffect
+        busy = true
+        val offset = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
+        withContext(Dispatchers.IO) {
+            runCatching { app.node().cloudStats(days.toUInt(), offset) }
+                .onSuccess { stats = it; error = null }
+                .onFailure { error = it.message }
+        }
+        busy = false
+    }
+    val run: (() -> Unit, () -> Unit) -> Unit = { action, done ->
+        busy = true
+        scope.launch(Dispatchers.IO) {
+            runCatching(action).onSuccess { withContext(Dispatchers.Main) { done() } }.onFailure { error = it.message }
+            busy = false
+        }
+    }
+    val status = cloud
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { Text(stringResource(R.string.stats_title), style = MaterialTheme.typography.titleLarge) }
+        when {
+            status == null -> {}
+            !status.signedIn -> item { Text(stringResource(R.string.stats_sign_in)) }
+            !status.statsEnabled -> item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.stats_disclosure))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Button(enabled = !busy, onClick = { run({ app.node().cloudSetStatsEnabled(true) }, { app.notifyChanged() }) }) {
+                                Text(stringResource(R.string.stats_enable))
+                            }
+                            TextButton(onClick = { openPrivacyPolicy(context) }) { Text(stringResource(R.string.privacy_policy)) }
+                        }
+                    }
+                }
+            }
+            else -> {
+                item {
+                    Text(stringResource(R.string.stats_hint), style = MaterialTheme.typography.bodySmall)
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        val ranges = listOf(7, 30, 90)
+                        ranges.forEachIndexed { index, n ->
+                            SegmentedButton(
+                                selected = days == n,
+                                onClick = { days = n },
+                                shape = SegmentedButtonDefaults.itemShape(index, ranges.size),
+                            ) { Text(stringResource(R.string.stats_days, n)) }
+                        }
+                    }
+                    if (busy) CircularProgressIndicator(Modifier.padding(8.dp))
+                }
+                stats?.let { s ->
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StatTile(stringResource(R.string.stats_posted), "%,d".format(s.posted.toLong()), Modifier.weight(1f))
+                            StatTile(stringResource(R.string.stats_per_day), "%.1f".format(s.posted.toDouble() / s.days.toInt()), Modifier.weight(1f))
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StatTile(stringResource(R.string.stats_removed), "%,d".format(s.removed.toLong()), Modifier.weight(1f))
+                            StatTile(stringResource(R.string.stats_expired), "%,d".format(s.expired.toLong()), Modifier.weight(1f))
+                        }
+                        if (s.pending > 0uL) {
+                            Text(stringResource(R.string.stats_pending, s.pending.toLong()), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (s.posted == 0uL) {
+                        item { Text(stringResource(R.string.stats_empty)) }
+                    } else {
+                        item {
+                            SectionTitle(stringResource(R.string.stats_by_day))
+                            val step = maxOf(1, (s.days.toInt() + 6) / 7)
+                            BarChart(
+                                s.perDay.map { it.posted.toLong() },
+                                s.perDay.mapIndexed { i, d ->
+                                    if (i % step == 0) d.date.split("-").drop(1).joinToString("/") { it.trimStart('0') } else ""
+                                },
+                            )
+                        }
+                        item {
+                            SectionTitle(stringResource(R.string.stats_by_hour))
+                            BarChart(s.perHour.map { it.toLong() }, (0 until 24).map { if (it % 6 == 0) "$it" else "" })
+                        }
+                        item { SectionTitle(stringResource(R.string.stats_by_app)) }
+                        items(s.apps, key = { it.appId }) { a ->
+                            val share = if (s.posted > 0uL) (a.posted.toDouble() * 100 / s.posted.toDouble()).toInt() else 0
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(a.appName.ifBlank { a.appPkg }, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                                    Text("%,d · %d%%".format(a.posted.toLong(), share))
+                                }
+                                Box(
+                                    Modifier.fillMaxWidth(share / 100f).height(4.dp).clip(RoundedCornerShape(2.dp))
+                                        .background(MaterialTheme.colorScheme.primary),
+                                )
+                                Text(
+                                    stringResource(R.string.stats_app_detail, a.removed.toLong(), a.peakHour.toInt()),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                        if (s.devices.isNotEmpty()) {
+                            item {
+                                SectionTitle(stringResource(R.string.stats_by_device))
+                                s.devices.forEach { d ->
+                                    val name = d.name.ifBlank { stringResource(R.string.stats_unknown_device) }
+                                    Text("$name · ${d.platform.ifBlank { "?" }} · %,d".format(d.posted.toLong()))
+                                }
+                            }
+                        }
+                    }
+                }
+                item {
+                    HorizontalDivider()
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(enabled = !busy, onClick = {
+                            run({ app.node().cloudSetStatsEnabled(false) }, { stats = null; app.notifyChanged() })
+                        }) { Text(stringResource(R.string.stats_disable)) }
+                        TextButton(enabled = !busy, onClick = { confirmDelete = true }) {
+                            Text(stringResource(R.string.stats_delete), color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+        }
+        error?.let { item { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.stats_delete)) },
+            text = { Text(stringResource(R.string.stats_delete_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    run({ app.node().cloudDeleteStats() }, { reload++ })
+                }) { Text(stringResource(R.string.stats_delete_confirm), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
+        )
     }
 }
 
