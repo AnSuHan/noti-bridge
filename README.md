@@ -27,7 +27,7 @@
 | macOS | 불가 | 알림 센터 | 앱 안 목록에서 삭제 시 전송, 수신 삭제는 앱 목록에만 반영 |
 | iOS | 불가 | 로컬 알림 | 양방향, 단 앱이 실행 중일 때 |
 
-Windows 앱은 Microsoft Store 로 배포합니다(제출 방법은 [docs/STORE.md](docs/STORE.md)). 스토어로 설치하면 로그인할 때 트레이로 자동 시작하며, Windows 설정의 시작 프로그램에서 끌 수 있습니다.
+Windows 앱은 Microsoft Store 로 배포합니다(제출 방법은 [docs/STORE.md](docs/STORE.md)). Android 앱의 Google Play 등록 안내는 [docs/PLAY.md](docs/PLAY.md) 입니다. 스토어로 설치하면 로그인할 때 트레이로 자동 시작하며, Windows 설정의 시작 프로그램에서 끌 수 있습니다.
 Windows·macOS 앱은 창을 닫아도 트레이에 남아 알림을 받습니다. 창을 닫으면 화면(WebView)을 내려 메모리를 돌려주고, 트레이에서 열면 다시 만듭니다. 완전히 끝내려면 트레이 메뉴의 종료를 누릅니다.
 
 ## 주요 기능

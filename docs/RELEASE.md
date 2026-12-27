@@ -54,7 +54,7 @@ keytool -genkeypair -v -keystore noti-bridge-upload.jks -keyalg RSA -keysize 204
 
 ### Google Play 첫 등록
 
-스토어 API 는 앱을 만들지 못하고, 첫 AAB 도 Play Console 에서 올려야 합니다(그때 패키지 이름이 정해짐).
+스토어 API 는 앱을 만들지 못하고, 첫 AAB 도 Play Console 에서 올려야 합니다(그때 패키지 이름이 정해짐). 항목별 값과 문구, 그래픽은 [PLAY.md](PLAY.md).
 
 1. Play Console 개발자 계정(등록비, 본인 확인).
 2. **targetSdk**: Play 는 2026-08-31 부터 새 앱·업데이트에 Android 16(API 36) 이상을 요구해서, `compileSdk`·`targetSdk` 를 36 으로 올려 두었습니다. 폰에서 한 번 동작을 확인하세요.
