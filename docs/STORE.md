@@ -9,15 +9,19 @@ Windows 앱은 Microsoft Store 로 배포합니다. 스토어로 설치해야 �
 
 1. [Partner Center](https://partner.microsoft.com/dashboard) 에서 개인 개발자로 등록합니다(무료, 본인 확인 필요).
 2. 앱 및 게임 > 새 제품 > MSIX 또는 PWA 앱 → 이름 `noti-bridge` 를 예약합니다. 이미 쓰인 이름이면 `noti-bridge - Phone Notification Sync` 처럼 바꿉니다.
-3. 제품 관리 > 제품 ID 에서 아래 세 값을 확인합니다.
-   - 패키지/ID/이름 (예: `12345YourName.noti-bridge`)
-   - 패키지/ID/게시자 (예: `CN=XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX`)
-   - 패키지/속성/게시자 표시 이름
+3. 제품 관리 > 제품 ID 에서 아래 세 값을 확인합니다. 2026-12-27 에 이름을 예약해 받은 값입니다.
+   - 패키지/ID/이름: `glorygem.noti-bridge`
+   - 패키지/ID/게시자: `CN=52465B3A-9191-47DA-9DF8-55AD4F66536D`
+   - 패키지/속성/게시자 표시 이름: `glorygem`
+   - Store ID: `9N70G2BR686Z` (스토어 주소 https://apps.microsoft.com/detail/9N70G2BR686Z)
+   - 패키지 패밀리 이름(PFN): `glorygem.noti-bridge_930q51xskrkva`
+
+   CI 의 build 워크플로(windows 작업)는 이 값으로 MSIX 를 빌드하므로, 작업 결과의 `noti-bridge-msix-unsigned` 아티팩트를 첫 제출에 그대로 올릴 수 있습니다.
 
 ## 2. 제출용 MSIX 빌드
 
 ```powershell
-./scripts/build-windows.ps1 -IdentityName "<패키지 이름>" -Publisher "CN=<게시자 ID>" -PublisherDisplayName "<게시자 표시 이름>"
+./scripts/build-windows.ps1 -IdentityName "glorygem.noti-bridge" -Publisher "CN=52465B3A-9191-47DA-9DF8-55AD4F66536D" -PublisherDisplayName "glorygem"
 ```
 
 - 결과물은 `target/noti-bridge.msix` 입니다. **서명하지 않은 채로** 올립니다(스토어가 서명).
