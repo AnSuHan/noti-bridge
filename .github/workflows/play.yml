@@ -1,0 +1,93 @@
+# Google Play 트랙 옮기기: 이미 올린 빌드를 다시 빌드하지 않고 배포 모듈(AshModule/ash-update-module)로
+#   내부 테스트(internal) → 비공개 테스트(alpha) → 공개 테스트(beta) → 프로덕션(production)
+# 으로 올리거나(promote), 프로덕션 단계적 출시 비율을 바꾸거나 전체 공개·중지·재개한다(rollout).
+# 새 버전 업로드는 release.yml(main 에 버전 올린 커밋 → 기본 internal)이 한다. 순서: docs/RELEASE.md 7장
+name: play
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [promote, rollout, status]
+        default: promote
+        description: promote(트랙 올리기) · rollout(단계적 출시 조정) · status(트랙 상태 보기)
+      from:
+        type: choice
+        options: [internal, alpha, beta]
+        default: alpha
+        description: promote 출발 트랙(internal 내부 · alpha 비공개 · beta 공개 테스트)
+      to:
+        type: choice
+        options: [alpha, beta, production]
+        default: production
+        description: promote 도착 트랙
+      rollout:
+        type: choice
+        options: [complete, fraction, halt, resume]
+        default: complete
+        description: rollout 동작(complete 전체 공개 · fraction 비율 올리기 · halt 중지 · resume 재개)
+      fraction:
+        type: string
+        default: ""
+        description: 단계적 출시 비율(0~1, 예 0.2). promote 에서 비우면 전체 공개, rollout fraction 에 필요
+      dry_run:
+        type: boolean
+        default: true
+        description: 검사만(Play 에 아무것도 바꾸지 않음)
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 인자 만들기
+        id: a
+        env:
+          ACTION: ${{ inputs.action }}
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+          ROLLOUT: ${{ inputs.rollout }}
+          FRACTION: ${{ inputs.fraction }}
+          DRY: ${{ inputs.dry_run }}
+        run: |
+          set -eu
+          if [ -n "$FRACTION" ] && ! [[ "$FRACTION" =~ ^0?\.[0-9]+$ ]]; then echo "::error::fraction 은 0 과 1 사이 소수입니다(예 0.2): $FRACTION"; exit 3; fi
+          args=""
+          case "$ACTION" in
+            promote)
+              args="--from $FROM --to $TO"
+              [ -n "$FRACTION" ] && args="$args --fraction $FRACTION"
+              ;;
+            rollout)
+              args="--track production"
+              case "$ROLLOUT" in
+                fraction) [ -n "$FRACTION" ] || { echo "::error::rollout fraction 에는 fraction 값이 필요합니다."; exit 3; }; args="$args --fraction $FRACTION" ;;
+                *) args="$args --$ROLLOUT" ;;
+              esac
+              ;;
+          esac
+          if [ "$DRY" = true ] && [ "$ACTION" != status ]; then args="$args --dry-run"; fi
+          echo "args=$args" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: AshModule/ash-update-module
+          ref: main
+          token: ${{ secrets.ASH_UPDATE_MODULE_TOKEN }}
+          path: .ash-update-module
+
+      - name: Google Play
+        uses: ./.ash-update-module
+        with:
+          app: android
+          command: ${{ inputs.action }}
+          args: ${{ steps.a.outputs.args }}
+          play-credentials: ${{ secrets.NOTI_BRIDGE_PLAY_CREDENTIALS }}
