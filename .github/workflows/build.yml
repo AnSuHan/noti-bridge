@@ -35,6 +35,11 @@ jobs:
 
   windows:
     runs-on: windows-latest
+    # Partner Center > 제품 ID 의 값(비밀 아님). 이 MSIX 아티팩트를 스토어에 그대로 올릴 수 있다(Store ID 9N70G2BR686Z).
+    env:
+      NOTIBRIDGE_MSIX_NAME: glorygem.noti-bridge
+      NOTIBRIDGE_MSIX_PUBLISHER: CN=52465B3A-9191-47DA-9DF8-55AD4F66536D
+      NOTIBRIDGE_MSIX_PUBLISHER_DISPLAY: glorygem
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
