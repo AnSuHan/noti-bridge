@@ -1,5 +1,6 @@
 # 배포: main 에 버전을 올린 커밋(Cargo.toml 변경)이 들어오면
-#   Android → Google Play(내부 테스트 트랙) + GitHub 릴리스 APK
+#   Android → Google Play(내부 테스트 트랙, 손으로 실행하면 트랙 선택) + GitHub 릴리스 APK
+#   (테스트 트랙·프로덕션으로 옮기기와 단계적 출시는 play.yml)
 #   Windows → Microsoft Store(MSIX 제출)  + GitHub 릴리스 exe
 # 를 공용 배포 모듈(AshModule/ash-update-module)로 올린다. 버전을 올리지 않았으면 빌드 없이 건너뛴다.
 # 시크릿만 넣으면 켜진다: 없는 시크릿이 필요한 단계는 실패하지 않고 건너뛴다(작업 요약에 안내).
@@ -17,6 +18,11 @@ on:
         type: boolean
         default: true
         description: 검사만(빌드·업로드·제출 안 함)
+      track:
+        type: choice
+        options: [internal, alpha, beta, production]
+        default: internal
+        description: Google Play 에 올릴 트랙(push 때는 ash-update.json 의 track = internal). 이미 올린 빌드를 옮기는 건 play.yml
 
 concurrency:
   group: release
@@ -104,7 +110,7 @@ jobs:
         uses: ./.ash-update-module
         with:
           app: android
-          args: ${{ env.ARGS }}
+          args: ${{ env.ARGS }}${{ inputs.track && format(' --track {0}', inputs.track) || '' }}
           play-credentials: ${{ secrets.NOTI_BRIDGE_PLAY_CREDENTIALS }}
 
   windows:

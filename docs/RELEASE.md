@@ -25,7 +25,8 @@ ash-update bump windows --note "고친 내용"     # Cargo.toml · tauri.conf.js
 2. 커밋 → PR → main 에 병합. `Cargo.toml` 이 바뀐 push 에서 release 워크플로가 돌아 네 곳에 올립니다.
    - 버전을 올리지 않았으면(스토어·릴리스에 이미 있으면) 빌드 없이 건너뜁니다.
    - CHANGELOG 에 그 버전 항목이 없으면 올리지 않습니다(`--strict-changelog`).
-3. 손으로 돌리려면 Actions > release > Run workflow. `dry_run` 이 기본으로 켜져 있어 검사만 하고, 끄면 실제로 올립니다.
+3. 손으로 돌리려면 Actions > release > Run workflow. `dry_run` 이 기본으로 켜져 있어 검사만 하고, 끄면 실제로 올립니다. `track` 으로 Play 트랙을 고를 수 있습니다(기본 internal).
+4. Play 에 올린 빌드를 테스트 트랙·프로덕션으로 옮기는 것은 7장(play 워크플로).
 
 로컬에서 직접 올릴 수도 있습니다: `ash-update deploy android`, `ash-update deploy windows`(Windows PC), `ash-update status <앱>`.
 
@@ -54,11 +55,11 @@ keytool -genkeypair -v -keystore noti-bridge-upload.jks -keyalg RSA -keysize 204
 
 ### Google Play 첫 등록
 
-스토어 API 는 앱을 만들지 못하고, 첫 AAB 도 Play Console 에서 올려야 합니다(그때 패키지 이름이 정해짐).
+스토어 API 는 앱을 만들지 못합니다. Play Console 에서 앱을 만들 때 패키지 이름(`com.notibridge.app`)을 정하고 나면, 첫 AAB 부터 배포 모듈로 올릴 수 있습니다(아직 출시한 적 없는 앱이라 draft 릴리스로 올라가고, 첫 출시는 Play Console 에서 검토 후 출시).
 
 1. Play Console 개발자 계정(등록비, 본인 확인).
 2. **targetSdk**: Play 는 2026-08-31 부터 새 앱·업데이트에 Android 16(API 36) 이상을 요구해서, `compileSdk`·`targetSdk` 를 36 으로 올려 두었습니다. 폰에서 한 번 동작을 확인하세요.
-3. `ash-update release android` → 업로드 키로 서명한 AAB 를 만들고 Play Console 에서 할 단계를 돌려줍니다. 앱 만들기 → 내부 테스트에 그 AAB 업로드.
+3. Play Console 에서 앱 만들기(완료: 2026-12-27). 첫 AAB 는 6번의 서비스 계정을 넣은 뒤 Actions > release(`dry_run` 끔, `track` internal)나 로컬 `ash-update deploy android` 로 올립니다. 손으로 올려도 되지만 그 뒤 업데이트는 모두 모듈로 합니다.
 4. 앱 콘텐츠 신고: 개인정보처리방침 URL `https://ansuhan.github.io/noti-bridge/privacy/`, 계정 삭제 URL `https://ansuhan.github.io/noti-bridge/account-deletion/`, 데이터 보안, 그리고 민감한 권한 신고 — `FOREGROUND_SERVICE_SPECIAL_USE`(특수 용도 포그라운드 서비스, 시연 영상 필요). 알림 접근(NotificationListenerService)과 배터리 최적화 예외 요청은 별도 양식이 없지만 심사에서 볼 수 있습니다. 모든 앱 조회(`QUERY_ALL_PACKAGES`)는 쓰지 않습니다(런처 앱만 `<queries>` 로 조회).
 5. 개인 개발자 계정은 프로덕션 전에 비공개 테스트(테스터 12명 이상, 14일 이상).
 6. 서비스 계정: Google Cloud 프로젝트에서 Google Play Android Developer API 를 켜고 서비스 계정 JSON 키를 받아, Play Console > 사용자 및 권한에서 그 이메일을 초대(릴리스 관리 권한).
@@ -101,3 +102,24 @@ keytool -genkeypair -v -keystore noti-bridge-upload.jks -keyalg RSA -keysize 204
 | `NOTIBRIDGE_GOOGLE_CLIENT_SECRET` (선택) | PC 의 Google 로그인 버튼만 숨겨짐 | 데스크톱 OAuth 클라이언트 비밀 |
 
 GitHub 릴리스(APK·exe)는 워크플로의 기본 `GITHUB_TOKEN` 을 쓰므로 따로 넣을 것이 없습니다. 레포 변수(Variables)도 필요 없습니다.
+
+## 7. Google Play 테스트·공개 (배포 모듈)
+
+업로드는 release 워크플로가 내부 테스트(internal)로 하고, 그 뒤 트랙 옮기기는 **Actions > play > Run workflow** 로 합니다. 다시 빌드하지 않고 Play 에 있는 그 빌드를 옮기므로, 테스트한 빌드가 그대로 공개됩니다. `dry_run` 이 기본으로 켜져 있어 먼저 검사만 하고, 끄면 실제로 바꿉니다.
+
+| 하려는 일 | action | 값 |
+|---|---|---|
+| 비공개 테스트(테스터 12명·14일) | promote | from `internal` → to `alpha` |
+| 공개 테스트 | promote | from `alpha` → to `beta` |
+| 프로덕션 전체 공개 | promote | from `beta`(또는 `alpha`) → to `production` |
+| 프로덕션 단계적 출시 | promote | 위와 같이 + fraction `0.1` 등 |
+| 단계적 출시 비율 올리기 | rollout | rollout `fraction`, fraction `0.5` |
+| 전체 공개로 마무리 | rollout | rollout `complete` |
+| 문제 있으면 중지·재개 | rollout | rollout `halt` / `resume` |
+| 트랙 상태 보기 | status | |
+
+- 로컬: `ash-update promote android --from alpha --to production [--fraction 0.2]`, `ash-update rollout android --complete`.
+- 비공개·공개 테스트의 테스터 목록, 국가, 공개 테스트 사용 설정은 Play Console 에서 한 번 정합니다(API 로 하지 않음).
+- 앱을 처음 출시하기 전(초안 앱)에는 Google 이 draft 릴리스만 받습니다. 모듈이 draft 로 올리고 경고하니, 그 첫 출시만 Play Console 에서 검토로 보냅니다. 그다음부터는 위 표대로 모듈이 출시까지 합니다.
+- 개인 개발자 계정은 비공개 테스트(12명 이상·14일 이상)를 마치고 Play Console 에서 프로덕션 액세스를 신청해 승인받아야 production 으로 올릴 수 있습니다.
+- 필요한 배포 모듈: 0.7.0 이상(promote·rollout).
